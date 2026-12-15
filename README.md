@@ -43,6 +43,19 @@ Model choices:
 - Standard: ACE-Step 1.5 Turbo 2B, about 6 GB download, 4 GB+ graphics memory.
 - High quality: ACE-Step 1.5 XL Turbo 4B, about 10 GB download, 12 GB+ graphics memory.
 
+## Engine speed
+
+The engine package is patched at install time (`patches/`, applied by `patch-package`). The patch keeps the model on the graphics card between steps and songs and replaces the slowest GPU kernels with tiled ones. Measured on an RTX 4090: a one-minute song went from about 200 s to under 4 s, with the same audio for the same seed.
+
+- `src/tier.ts` guesses how much graphics memory is safe to hold from the card's name. A song that runs out of memory retries lighter.
+- Every song is checked (GPU validation errors, silent or broken audio). A failed check redoes the song with the original engine and that browser stays on it for a week.
+- To test, set `sessionStorage["songgen:tuning"]` to JSON in the browser console, then make a song:
+  - `{"reference":true}` uses the original engine
+  - `{"tier":"low"}` (or `mid`, `high`, `max`) forces a memory tier
+  - `{"fastOff":"attention,vae"}` holds back kernels (`linear`, `attention`, `vae`, `vaeT`, `text`)
+  - `{"simulate":"memory"}` or `{"simulate":"check"}` exercises the fallbacks
+- Timings for the last song are in `window.__profile` and in a `[timing]` console line.
+
 ## Credits and licences
 
 - ACE-Step 1.5 model: MIT.
