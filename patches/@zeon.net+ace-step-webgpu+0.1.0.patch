@@ -797,10 +797,10 @@ index 0000000..4daf468
 +}
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/vae-fast.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/vae-fast.js
 new file mode 100644
-index 0000000..5d749bc
+index 0000000..0801ea2
 --- /dev/null
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/vae-fast.js
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,261 @@
 +import { createUniformBuffer } from "./dispatch.js";
 +/**
 + * Register-tiled stride-1 `Conv1d` in `[channels, frames]` layout.
@@ -929,6 +929,134 @@ index 0000000..5d749bc
 +        workgroups: [
 +            Math.ceil(shape.outFrames / (4 * VAE_TILE_POSITION_VECS) / 8),
 +            Math.ceil(shape.outChannels / VAE_TILE_CHANNELS / 8),
++            1,
++        ],
++        owned: [uniform],
++    };
++}
++
++/**
++ * Register-tiled `ConvTranspose1d` for the decoder's upsamplers, where the
++ * kernel is twice the stride: every output frame then takes exactly two taps.
++ *
++ * Output frames one stride apart share those two taps and read consecutive
++ * input frames, so an invocation computes TILE_CHANNELS output channels at
++ * four frames a stride apart from five source samples and two weights per
++ * channel. Weight layout is the reference's `[inChannels, outChannels, kernel]`,
++ * optionally split across two bindings by input channel.
++ */
++export const VAE_TRANSPOSE_TILE_CHANNELS = 8;
++let transposeWgsl;
++export function vaeConvTranspose1dFastWgsl() {
++    if (transposeWgsl !== undefined)
++        return transposeWgsl;
++    const TC = VAE_TRANSPOSE_TILE_CHANNELS;
++    const lines = [];
++    lines.push(`struct Params {
++  in_channels: u32,
++  out_channels: u32,
++  in_frames: u32,
++  out_frames: u32,
++  kernel_size: u32,
++  stride: u32,
++  padding: u32,
++  use_bias: u32,
++  split_channel: u32,
++}
++@group(0) @binding(0) var<storage, read> source: array<f32>;
++@group(0) @binding(1) var<storage, read> weight: array<f32>;
++@group(0) @binding(2) var<storage, read> bias: array<f32>;
++@group(0) @binding(3) var<storage, read_write> result: array<f32>;
++@group(0) @binding(4) var<uniform> params: Params;
++@group(0) @binding(5) var<storage, read> weight2: array<f32>;
++@compute @workgroup_size(8, 8)
++fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
++  // A tile is one phase of the stride and four consecutive input frames.
++  let phase = gid.x % params.stride;
++  let i0 = i32((gid.x / params.stride) * 4u);
++  let c0 = gid.y * ${TC}u;
++  if (c0 >= params.out_channels) { return; }
++  let stride = i32(params.stride);
++  let first = i0 * stride + i32(phase) - i32(params.padding);
++  if (first >= i32(params.out_frames) || first + 3 * stride < 0) { return; }
++  let last_channel = params.out_channels - 1u;
++  let last_frame = i32(params.in_frames) - 1;
++  // Input frames i0-1 .. i0+3 feed the tile; frames outside the input are zero.
++  let f = vec4<i32>(i0, i0 + 1, i0 + 2, i0 + 3);
++  let fa = vec4<u32>(clamp(f, vec4<i32>(0), vec4<i32>(last_frame)));
++  let fb = vec4<u32>(clamp(f - vec4<i32>(1), vec4<i32>(0), vec4<i32>(last_frame)));
++  let va = (f >= vec4<i32>(0)) & (f <= vec4<i32>(last_frame));
++  let vb = (f >= vec4<i32>(1)) & (f - vec4<i32>(1) <= vec4<i32>(last_frame));
++  let tap_a = phase;
++  let tap_b = phase + params.stride;
++  let row = params.out_channels * params.kernel_size;`);
++    for (let c = 0; c < TC; c += 1) {
++        lines.push(`  let wc${c} = min(c0 + ${c}u, last_channel) * params.kernel_size;`);
++        lines.push(`  var a${c} = vec4<f32>(0.0);`);
++    }
++    lines.push(`  for (var ic = 0u; ic < params.in_channels; ic += 1u) {
++    let sb = ic * params.in_frames;
++    let sa = select(vec4<f32>(0.0), vec4<f32>(source[sb + fa.x], source[sb + fa.y], source[sb + fa.z], source[sb + fa.w]), va);
++    let sp = select(vec4<f32>(0.0), vec4<f32>(source[sb + fb.x], source[sb + fb.y], source[sb + fb.z], source[sb + fb.w]), vb);
++    if (ic < params.split_channel) {
++      let wr = ic * row;`);
++    for (let c = 0; c < TC; c += 1)
++        lines.push(`      a${c} += sa * weight[wr + wc${c} + tap_a] + sp * weight[wr + wc${c} + tap_b];`);
++    lines.push(`    } else {
++      let wr = (ic - params.split_channel) * row;`);
++    for (let c = 0; c < TC; c += 1)
++        lines.push(`      a${c} += sa * weight2[wr + wc${c} + tap_a] + sp * weight2[wr + wc${c} + tap_b];`);
++    lines.push(`    }
++  }`);
++    for (let c = 0; c < TC; c += 1) {
++        lines.push(`  if (c0 + ${c}u < params.out_channels) {
++    var b = 0.0;
++    if (params.use_bias != 0u) { b = bias[c0 + ${c}u]; }
++    let o = (c0 + ${c}u) * params.out_frames;`);
++        for (let j = 0; j < 4; j += 1) {
++            lines.push(`    { let p = first + ${j} * stride; if (p >= 0 && p < i32(params.out_frames)) { result[o + u32(p)] = a${c}[${j}] + b; } }`);
++        }
++        lines.push(`  }`);
++    }
++    lines.push(`}`);
++    transposeWgsl = lines.join("\n");
++    return transposeWgsl;
++}
++/** The tiled upsampler needs the decoder's kernel-is-twice-stride shape. */
++export function fastVaeConvTransposeOk(shape) {
++    const stride = shape.stride ?? 1;
++    return stride >= 1 && shape.kernelSize === 2 * stride;
++}
++/** Drop-in for `prepareVaeConvTranspose1d` when `fastVaeConvTransposeOk(shape)`. */
++export function prepareVaeConvTranspose1dFast(cache, buffers, shape) {
++    const pipeline = cache.pipeline("vae-conv-transpose1d.fast", vaeConvTranspose1dFastWgsl());
++    const stride = shape.stride ?? 1;
++    const padding = shape.padding ?? 0;
++    const params = Uint32Array.from([
++        shape.inChannels,
++        shape.outChannels,
++        shape.inFrames,
++        shape.outFrames,
++        shape.kernelSize,
++        stride,
++        padding,
++        shape.useBias ? 1 : 0,
++        shape.splitChannel ?? shape.inChannels,
++    ]);
++    const uniform = createUniformBuffer(cache.device, params, "vae-convT.fast.params");
++    // Input frames 0 .. floor((outFrames - 1 + padding) / stride) reach an output frame.
++    const frames = Math.floor((shape.outFrames - 1 + padding) / stride) + 1;
++    return {
++        label: "vae-conv-transpose1d.fast",
++        pipeline,
++        bindGroup: cache.device.createBindGroup({
++            label: "vae-conv-transpose1d.fast",
++            layout: pipeline.getBindGroupLayout(0),
++            entries: [buffers.source, buffers.weight, buffers.bias, buffers.result, uniform, buffers.weight2 ?? buffers.weight].map((buffer, binding) => ({ binding, resource: { buffer } })),
++        }),
++        workgroups: [
++            Math.ceil((Math.ceil(frames / 4) * stride) / 8),
++            Math.ceil(shape.outChannels / VAE_TRANSPOSE_TILE_CHANNELS / 8),
 +            1,
 +        ],
 +        owned: [uniform],
@@ -1097,7 +1225,7 @@ index 0718412..9c701cd 100644
  //# sourceMappingURL=text-to-music.js.map
 \ No newline at end of file
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
-index e5f0e79..ed666b6 100644
+index e5f0e79..85af67f 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
 @@ -1,8 +1,75 @@
@@ -1105,7 +1233,7 @@ index e5f0e79..ed666b6 100644
  import { prepareCropAdd, prepareSnake1d, prepareVaeConv1d, prepareVaeConvTranspose1d, } from "./kernels/vae.js";
  import { createOutputBuffer, disposeDispatch, submitDispatches, } from "./kernels/dispatch.js";
 +import { fastKernelsEnabled } from "./kernels/linear-fast.js";
-+import { fastVaeConvOk, prepareVaeConv1dFast } from "./kernels/vae-fast.js";
++import { fastVaeConvOk, fastVaeConvTransposeOk, prepareVaeConv1dFast, prepareVaeConvTranspose1dFast, } from "./kernels/vae-fast.js";
  import { readBufferBytes } from "./weights.js";
  const RESIDUAL_DILATIONS = [1, 3, 9];
 +/**
@@ -1176,7 +1304,7 @@ index e5f0e79..ed666b6 100644
  /**
   * Encode the Oobleck decoder as a list of dispatches.
   *
-@@ -14,22 +81,30 @@ const RESIDUAL_DILATIONS = [1, 3, 9];
+@@ -14,22 +81,33 @@ const RESIDUAL_DILATIONS = [1, 3, 9];
   *
   * Nothing is submitted and nothing is read back.
   */
@@ -1199,6 +1327,9 @@ index e5f0e79..ed666b6 100644
 +    const conv = (buffers, shape) => fastKernelsEnabled("vae") && fastVaeConvOk(shape)
 +        ? prepareVaeConv1dFast(cache, buffers, shape)
 +        : prepareVaeConv1d(cache, buffers, shape);
++    const convTranspose = (buffers, shape) => fastKernelsEnabled("vaeT") && fastVaeConvTransposeOk(shape)
++        ? prepareVaeConvTranspose1dFast(cache, buffers, shape)
++        : prepareVaeConvTranspose1d(cache, buffers, shape);
 +    // Hand a finished activation back, once the op reading it is recorded.
 +    const release = (buffer) => pool?.give(buffer);
      // conv1: kernel 7, padding 3 — length preserving.
@@ -1211,7 +1342,7 @@ index e5f0e79..ed666b6 100644
          source: latent,
          weight: weights.conv1.weight,
          bias: weights.conv1.bias,
-@@ -57,6 +132,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+@@ -57,6 +135,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
              beta: block.snake1.beta,
              result: activated,
          }, inWidth, currentFrames));
@@ -1219,7 +1350,16 @@ index e5f0e79..ed666b6 100644
          const transposeShape = {
              inChannels: inWidth,
              outChannels: outWidth,
-@@ -86,6 +162,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+@@ -67,7 +146,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+         };
+         const upsampledFrames = convTranspose1dOutputLength(transposeShape);
+         const upsampled = allocate(outWidth, upsampledFrames, `s${stage}.convT`);
+-        dispatches.push(prepareVaeConvTranspose1d(cache, {
++        dispatches.push(convTranspose({
+             source: activated,
+             weight: block.convT1.weight,
+             ...(block.convT1.weight2 === undefined ? {} : { weight2: block.convT1.weight2 }),
+@@ -86,6 +165,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
                  ? {}
                  : { splitChannel: block.convT1.splitChannel }),
          }));
@@ -1227,7 +1367,7 @@ index e5f0e79..ed666b6 100644
          current = upsampled;
          currentChannels = outWidth;
          currentFrames = upsampledFrames;
-@@ -108,7 +185,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+@@ -108,7 +188,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
              };
              const innerFrames = conv1dOutputLength(convShape);
              const convolved = allocate(outWidth, innerFrames, `${label}.conv1`);
@@ -1236,7 +1376,7 @@ index e5f0e79..ed666b6 100644
                  source: first,
                  weight: unit.conv1.weight,
                  bias: unit.conv1.bias,
-@@ -123,6 +200,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+@@ -123,6 +203,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
                  padding,
                  useBias: unit.conv1.useBias,
              }));
@@ -1244,7 +1384,7 @@ index e5f0e79..ed666b6 100644
              const second = allocate(outWidth, innerFrames, `${label}.snake2`);
              dispatches.push(prepareSnake1d(cache, {
                  source: convolved,
-@@ -130,8 +208,9 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+@@ -130,8 +211,9 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
                  beta: unit.snake2.beta,
                  result: second,
              }, outWidth, innerFrames));
@@ -1255,7 +1395,7 @@ index e5f0e79..ed666b6 100644
                  source: second,
                  weight: unit.conv2.weight,
                  bias: unit.conv2.bias,
-@@ -147,6 +226,9 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+@@ -147,6 +229,9 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
              // The skip connection is centre-cropped when the kernel shortens.
              const summed = allocate(outWidth, innerFrames, `${label}.add`);
              dispatches.push(prepareCropAdd(cache, { skip: current, delta: pointwise, result: summed }, outWidth, currentFrames, innerFrames));
@@ -1265,7 +1405,7 @@ index e5f0e79..ed666b6 100644
              current = summed;
              currentFrames = innerFrames;
          }
-@@ -158,8 +240,9 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+@@ -158,8 +243,9 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
          beta: weights.snake1.beta,
          result: activated,
      }, currentChannels, currentFrames));
@@ -1276,7 +1416,7 @@ index e5f0e79..ed666b6 100644
          source: activated,
          weight: weights.conv2.weight,
          bias: weights.conv2.bias,
-@@ -194,8 +277,12 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
+@@ -194,8 +280,12 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
      });
      let pcm;
      let totalSamples = 0;
@@ -1289,7 +1429,7 @@ index e5f0e79..ed666b6 100644
          const windowFrames = tile.windowEnd - tile.windowStart;
          let window = latent;
          let ownedWindow;
-@@ -212,7 +299,7 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
+@@ -212,7 +302,7 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
              device.queue.submit([encoder.finish()]);
              window = ownedWindow;
          }
@@ -1298,7 +1438,7 @@ index e5f0e79..ed666b6 100644
          try {
              submitDispatches(device, decoded.dispatches, "vae.decode");
              const bytes = await readBufferBytes(device, decoded.output, decoded.samples * audioChannels * 4);
-@@ -235,9 +322,16 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
+@@ -235,9 +325,16 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
              for (const dispatch of decoded.dispatches)
                  disposeDispatch(dispatch);
              for (const buffer of decoded.owned)
