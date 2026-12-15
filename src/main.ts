@@ -1046,6 +1046,11 @@ function volumeControl(audio: HTMLAudioElement): HTMLElement {
     else setVolume(volume, true);
   });
   slider.addEventListener("input", () => setVolume(Number(slider.value) / 100, false));
+  // A mouse leaves focus on the slider after dragging; drop it so the bubble
+  // closes. Keyboard users keep it open while they tab through.
+  wrap.addEventListener("pointerleave", (event) => {
+    if (event.pointerType !== "touch" && wrap.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  });
   return wrap;
 }
 
