@@ -1,5 +1,42 @@
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-condition-weight-loader.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-condition-weight-loader.js
+index c6a36ab..1552035 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-condition-weight-loader.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-condition-weight-loader.js
+@@ -1,3 +1,4 @@
++import { markBf16Weight, packedWeightOk } from "./kernels/linear-fast.js";
+ import { AceStepError, planContiguousReads, readAceTextConditionCheckpointDescriptor, } from "../../core/dist/index.js";
+ import { GpuWeightStore } from "./weights.js";
+ /** Stream only the lyric and text-projector tensors from official ACE weights. */
+@@ -46,12 +47,21 @@ export async function loadAceTextCondition(device, source, options = {}) {
+                 }
+                 for (const tensor of run.tensors) {
+                     options.signal?.throwIfAborted();
+-                    store.upload(tensor.name, new Uint8Array(payload, tensor.byteStart - run.start, tensor.byteLength), {
+-                        precision: "f32",
+-                        shape: tensor.shape,
+-                        sourceDtype: tensor.dtype,
+-                        ...(options.signal === undefined ? {} : { signal: options.signal }),
+-                    });
++                    const bytes = new Uint8Array(payload, tensor.byteStart - run.start, tensor.byteLength);
++                    if (packedWeightOk(tensor, "text")) {
++                        markBf16Weight(store.uploadRaw(tensor.name, bytes, {
++                            shape: tensor.shape,
++                            ...(options.signal === undefined ? {} : { signal: options.signal }),
++                        }).buffer);
++                    }
++                    else {
++                        store.upload(tensor.name, bytes, {
++                            precision: "f32",
++                            shape: tensor.shape,
++                            sourceDtype: tensor.dtype,
++                            ...(options.signal === undefined ? {} : { signal: options.signal }),
++                        });
++                    }
+                     loadedBytes += tensor.byteLength * (tensor.dtype === "BF16" ? 2 : 1);
+                     options.onProgress?.(loadedBytes, descriptor.weightBytesF32, tensor.name);
+                 }
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
-index 336402b..09059d5 100644
+index 336402b..ac34983 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
 @@ -1,6 +1,7 @@
@@ -10,18 +47,30 @@ index 336402b..09059d5 100644
  import { layerAdapters } from "./dit-adapters.js";
  function f32Bytes(tensors) {
      return tensors.reduce((sum, tensor) => sum + tensor.byteLength * (tensor.dtype === "BF16" ? 2 : 1), 0);
-@@ -26,8 +27,10 @@ export async function runAceDitForwardStreaming(cache, reader, scratch, io, shap
-     const run = async (dispatches, label) => {
+@@ -23,12 +24,19 @@ export async function runAceDitForwardStreaming(cache, reader, scratch, io, shap
+         headBytes + largestLayerBytes > options.maxResidentWeightBytes) {
+         throw new AceStepError("DEVICE_LIMIT_EXCEEDED", `Streaming DiT weights need ${headBytes + largestLayerBytes} resident bytes, above the ${options.maxResidentWeightBytes}-byte budget`);
+     }
+-    const run = async (dispatches, label) => {
++    // `settle` waits for the GPU before returning. A streamed layer needs that
++    // so its weights can be freed; resident layers can queue up behind each
++    // other, which saves a round trip to the GPU process per layer.
++    const run = async (dispatches, label, settle = true) => {
          try {
              options.signal?.throwIfAborted();
 +            const __t0 = performance.now();
              submitDispatches(cache.device, dispatches, label);
-             await cache.device.queue.onSubmittedWorkDone();
+-            await cache.device.queue.onSubmittedWorkDone();
+-            options.signal?.throwIfAborted();
++            if (settle) {
++                await cache.device.queue.onSubmittedWorkDone();
++                options.signal?.throwIfAborted();
++            }
 +            globalThis.__prof?.("dit.gpu", performance.now() - __t0);
-             options.signal?.throwIfAborted();
          }
          finally {
-@@ -38,14 +41,20 @@ export async function runAceDitForwardStreaming(cache, reader, scratch, io, shap
+             for (const dispatch of dispatches)
+@@ -38,17 +46,24 @@ export async function runAceDitForwardStreaming(cache, reader, scratch, io, shap
      const readOptions = (stage) => ({
          ...(options.signal === undefined ? {} : { signal: options.signal }),
          ...(options.maxFetchBytes === undefined ? {} : { maxFetchBytes: options.maxFetchBytes }),
@@ -41,9 +90,14 @@ index 336402b..09059d5 100644
 +            globalThis.__prof?.("dit.load", performance.now() - __t1);
              const adapters = layerAdapters(options.adapters, index);
              try {
-                 await run(encodeDitModelLayer(cache, scratch, layer.weights, layer.scaleShiftTable, io, config, shape, index, { adapters }), `ace.dit.layer.${index}`);
+-                await run(encodeDitModelLayer(cache, scratch, layer.weights, layer.scaleShiftTable, io, config, shape, index, { adapters }), `ace.dit.layer.${index}`);
++                const settle = layer.resident !== true || index % 6 === 5 || index === config.numHiddenLayers - 1;
++                await run(encodeDitModelLayer(cache, scratch, layer.weights, layer.scaleShiftTable, io, config, shape, index, { adapters }), `ace.dit.layer.${index}`, settle);
+             }
+             finally {
+                 layer.dispose();
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js
-index 45a46bf..f427d63 100644
+index 45a46bf..84e0efa 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js
 @@ -1,5 +1,59 @@
@@ -155,7 +209,7 @@ index 45a46bf..f427d63 100644
 +            const packed = readOptions.packed === true;
 +            const kept = state?.layers.get(index);
 +            if (kept !== undefined && kept.packed === packed) {
-+                return { index, weights: kept.weights, scaleShiftTable: kept.scaleShiftTable, dispose: () => { } };
++                return { index, weights: kept.weights, scaleShiftTable: kept.scaleShiftTable, resident: true, dispose: () => { } };
 +            }
 +            // An allocation the GPU cannot back surfaces here, not as a lost device.
 +            device.pushErrorScope("out-of-memory");
@@ -195,7 +249,7 @@ index 45a46bf..f427d63 100644
 +                if (state.bytes + bytes <= budget) {
 +                    state.layers.set(index, { weights, scaleShiftTable, store, bytes, packed });
 +                    state.bytes += bytes;
-+                    return { index, weights, scaleShiftTable, dispose: () => { } };
++                    return { index, weights, scaleShiftTable, resident: true, dispose: () => { } };
 +                }
 +            }
              let disposed = false;
@@ -244,6 +298,28 @@ index 45a46bf..f427d63 100644
  }
  //# sourceMappingURL=ace-dit-weight-reader.js.map
 \ No newline at end of file
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/condition-encoder.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/condition-encoder.js
+index babfcb1..5ac1e2b 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/condition-encoder.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/condition-encoder.js
+@@ -1,6 +1,7 @@
+ import { AceStepError } from "../../core/dist/index.js";
+ import { createOutputBuffer, } from "./kernels/dispatch.js";
+-import { prepareLinear } from "./kernels/linear.js";
++import { prepareLinearAuto } from "./kernels/linear-fast.js";
++const prepareLinearText = (cache, buffers, shape, useBias) => prepareLinearAuto(cache, buffers, shape, useBias, "text");
+ import { preparePackSequences } from "./kernels/pack.js";
+ import { LyricEncoderScratch, encodeLyricEncoder, } from "./lyric-encoder.js";
+ export class TextOnlyConditionScratch {
+@@ -53,7 +54,7 @@ export function encodeTextOnlyCondition(cache, scratch, weights, io, lyricMask,
+         throw new AceStepError("INTERNAL_INVARIANT", "Condition masks do not match sequence lengths");
+     }
+     const lyric = encodeLyricEncoder(cache, scratch.lyric, weights.lyric, io.lyric);
+-    const project = prepareLinear(cache, {
++    const project = prepareLinearText(cache, {
+         source: io.textHidden,
+         weight: weights.textProjector,
+         bias: io.lyric.noBias,
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/dit-layer.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/dit-layer.js
 index 8868801..c62a231 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/dit-layer.js
@@ -656,11 +732,12 @@ index 7b2e994..0366ff1 100644
      if (bytes > limit) {
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-fast.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-fast.js
 new file mode 100644
-index 0000000..4daf468
+index 0000000..4479933
 --- /dev/null
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-fast.js
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,156 @@
 +import { createUniformBuffer } from "./dispatch.js";
++import { prepareLinear } from "./linear.js";
 +/**
 + * Register-tiled `y = x @ Wt + b`.
 + *
@@ -794,6 +871,26 @@ index 0000000..4daf468
 +        ],
 +        owned: [uniform],
 +    };
++}
++
++/** Whether a checkpoint tensor can stay packed for `kind`'s tiled linears. */
++export function packedWeightOk(tensor, kind) {
++    return (fastKernelsEnabled(kind) &&
++        tensor.dtype === "BF16" &&
++        tensor.shape.length === 2 &&
++        fastLinearShapeOk(tensor.shape[0], tensor.shape[1]));
++}
++/**
++ * `prepareLinear` that takes the tiled kernel when it can: always for a
++ * packed bfloat16 weight, and for float32 weights of a covered shape unless
++ * `kind` is held back.
++ */
++export function prepareLinearAuto(cache, buffers, shape, useBias, kind = "linear") {
++    if (isBf16Weight(buffers.weight) ||
++        (fastKernelsEnabled(kind) && fastLinearShapeOk(shape.outFeatures, shape.inFeatures))) {
++        return prepareLinearFast(cache, buffers, shape, useBias);
++    }
++    return prepareLinear(cache, buffers, shape, useBias);
 +}
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/vae-fast.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/vae-fast.js
 new file mode 100644
@@ -1062,6 +1159,94 @@ index 0000000..0801ea2
 +        owned: [uniform],
 +    };
 +}
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lyric-encoder.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lyric-encoder.js
+index cd6dd69..9db0170 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lyric-encoder.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lyric-encoder.js
+@@ -1,6 +1,7 @@
+ import { AceStepError } from "../../core/dist/index.js";
+ import { createOutputBuffer, } from "./kernels/dispatch.js";
+-import { prepareLinear } from "./kernels/linear.js";
++import { prepareLinearAuto } from "./kernels/linear-fast.js";
++const prepareLinearText = (cache, buffers, shape, useBias) => prepareLinearAuto(cache, buffers, shape, useBias, "text");
+ import { Qwen3TextEncoderScratch, encodeEncoderStack, } from "./qwen-text-encoder.js";
+ export class LyricEncoderScratch {
+     config;
+@@ -33,7 +34,7 @@ export function encodeLyricEncoder(cache, scratch, weights, io) {
+     if (weights.layers.length !== config.layerTypes.length) {
+         throw new AceStepError("INTERNAL_INVARIANT", `Lyric layer count ${weights.layers.length} differs from layer types ${config.layerTypes.length}`);
+     }
+-    const project = prepareLinear(cache, {
++    const project = prepareLinearText(cache, {
+         source: io.inputEmbeds,
+         weight: weights.embedWeight,
+         bias: weights.embedBias,
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/qwen-text-encoder.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/qwen-text-encoder.js
+index fe88043..6ffebd2 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/qwen-text-encoder.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/qwen-text-encoder.js
+@@ -2,7 +2,8 @@ import { AceStepError } from "../../core/dist/index.js";
+ import { prepareAttention } from "./kernels/attention.js";
+ import { prepareSwiGlu } from "./kernels/activation.js";
+ import { createOutputBuffer, } from "./kernels/dispatch.js";
+-import { prepareLinear } from "./kernels/linear.js";
++import { prepareLinearAuto } from "./kernels/linear-fast.js";
++const prepareLinearText = (cache, buffers, shape, useBias) => prepareLinearAuto(cache, buffers, shape, useBias, "text");
+ import { prepareResidual } from "./kernels/modulation.js";
+ import { prepareRmsNorm } from "./kernels/rmsnorm.js";
+ import { prepareRope } from "./kernels/rope.js";
+@@ -119,13 +120,13 @@ export function encodeEncoderStack(cache, scratch, weights, io, attentionForLaye
+     const mlpShape = { rows: seq, inFeatures: hiddenSize, outFeatures: intermediateSize };
+     for (const [index, layer] of weights.layers.entries()) {
+         const attention = attentionForLayer(index);
+-        dispatches.push(prepareRmsNorm(cache, { source: io.hidden, weight: layer.inputNorm, result: scratch.normed }, { rows: seq, cols: hiddenSize }, rmsNormEps), prepareLinear(cache, { source: scratch.normed, weight: layer.q, bias: noBias, result: scratch.q }, { rows: seq, inFeatures: hiddenSize, outFeatures: heads * headDim }, false), prepareLinear(cache, { source: scratch.normed, weight: layer.k, bias: noBias, result: scratch.k }, { rows: seq, inFeatures: hiddenSize, outFeatures: kvHeads * headDim }, false), prepareLinear(cache, { source: scratch.normed, weight: layer.v, bias: noBias, result: scratch.v }, { rows: seq, inFeatures: hiddenSize, outFeatures: kvHeads * headDim }, false), prepareRmsNorm(cache, { source: scratch.q, weight: layer.qNorm, result: scratch.qNormed }, { rows: seq * heads, cols: headDim }, rmsNormEps), prepareRmsNorm(cache, { source: scratch.k, weight: layer.kNorm, result: scratch.kNormed }, { rows: seq * kvHeads, cols: headDim }, rmsNormEps), prepareRope(cache, { source: scratch.qNormed, cos: io.cos, sin: io.sin, result: scratch.qRoped }, { heads, seq, headDim }, "seq-major", ropePeriod), prepareRope(cache, { source: scratch.kNormed, cos: io.cos, sin: io.sin, result: scratch.kRoped }, { heads: kvHeads, seq, headDim }, "seq-major", ropePeriod), prepareAttention(cache, {
++        dispatches.push(prepareRmsNorm(cache, { source: io.hidden, weight: layer.inputNorm, result: scratch.normed }, { rows: seq, cols: hiddenSize }, rmsNormEps), prepareLinearText(cache, { source: scratch.normed, weight: layer.q, bias: noBias, result: scratch.q }, { rows: seq, inFeatures: hiddenSize, outFeatures: heads * headDim }, false), prepareLinearText(cache, { source: scratch.normed, weight: layer.k, bias: noBias, result: scratch.k }, { rows: seq, inFeatures: hiddenSize, outFeatures: kvHeads * headDim }, false), prepareLinearText(cache, { source: scratch.normed, weight: layer.v, bias: noBias, result: scratch.v }, { rows: seq, inFeatures: hiddenSize, outFeatures: kvHeads * headDim }, false), prepareRmsNorm(cache, { source: scratch.q, weight: layer.qNorm, result: scratch.qNormed }, { rows: seq * heads, cols: headDim }, rmsNormEps), prepareRmsNorm(cache, { source: scratch.k, weight: layer.kNorm, result: scratch.kNormed }, { rows: seq * kvHeads, cols: headDim }, rmsNormEps), prepareRope(cache, { source: scratch.qNormed, cos: io.cos, sin: io.sin, result: scratch.qRoped }, { heads, seq, headDim }, "seq-major", ropePeriod), prepareRope(cache, { source: scratch.kNormed, cos: io.cos, sin: io.sin, result: scratch.kRoped }, { heads: kvHeads, seq, headDim }, "seq-major", ropePeriod), prepareAttention(cache, {
+             query: scratch.qRoped,
+             key: scratch.kRoped,
+             value: scratch.v,
+             mask: attention.buffer,
+             result: scratch.context,
+-        }, { heads, kvHeads, headDim, seq, keySeq: seq }, attention.mask), prepareLinear(cache, { source: scratch.context, weight: layer.o, bias: noBias, result: scratch.attnOut }, { rows: seq, inFeatures: heads * headDim, outFeatures: hiddenSize }, false), prepareResidual(cache, { delta: scratch.attnOut, modulation: noBias, hidden: io.hidden }, { rows: seq, cols: hiddenSize }, undefined), prepareRmsNorm(cache, { source: io.hidden, weight: layer.postAttentionNorm, result: scratch.mlpNormed }, { rows: seq, cols: hiddenSize }, rmsNormEps), prepareLinear(cache, { source: scratch.mlpNormed, weight: layer.mlpGate, bias: noBias, result: scratch.gate }, mlpShape, false), prepareLinear(cache, { source: scratch.mlpNormed, weight: layer.mlpUp, bias: noBias, result: scratch.up }, mlpShape, false), prepareSwiGlu(cache, { gate: scratch.gate, up: scratch.up, result: scratch.fused }, seq * intermediateSize), prepareLinear(cache, { source: scratch.fused, weight: layer.mlpDown, bias: noBias, result: scratch.mlpOut }, { rows: seq, inFeatures: intermediateSize, outFeatures: hiddenSize }, false), prepareResidual(cache, { delta: scratch.mlpOut, modulation: noBias, hidden: io.hidden }, { rows: seq, cols: hiddenSize }, undefined));
++        }, { heads, kvHeads, headDim, seq, keySeq: seq }, attention.mask), prepareLinearText(cache, { source: scratch.context, weight: layer.o, bias: noBias, result: scratch.attnOut }, { rows: seq, inFeatures: heads * headDim, outFeatures: hiddenSize }, false), prepareResidual(cache, { delta: scratch.attnOut, modulation: noBias, hidden: io.hidden }, { rows: seq, cols: hiddenSize }, undefined), prepareRmsNorm(cache, { source: io.hidden, weight: layer.postAttentionNorm, result: scratch.mlpNormed }, { rows: seq, cols: hiddenSize }, rmsNormEps), prepareLinearText(cache, { source: scratch.mlpNormed, weight: layer.mlpGate, bias: noBias, result: scratch.gate }, mlpShape, false), prepareLinearText(cache, { source: scratch.mlpNormed, weight: layer.mlpUp, bias: noBias, result: scratch.up }, mlpShape, false), prepareSwiGlu(cache, { gate: scratch.gate, up: scratch.up, result: scratch.fused }, seq * intermediateSize), prepareLinearText(cache, { source: scratch.fused, weight: layer.mlpDown, bias: noBias, result: scratch.mlpOut }, { rows: seq, inFeatures: intermediateSize, outFeatures: hiddenSize }, false), prepareResidual(cache, { delta: scratch.mlpOut, modulation: noBias, hidden: io.hidden }, { rows: seq, cols: hiddenSize }, undefined));
+     }
+     dispatches.push(prepareRmsNorm(cache, { source: io.hidden, weight: weights.norm, result: scratch.output }, { rows: seq, cols: hiddenSize }, rmsNormEps));
+     return dispatches;
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/qwen-weight-loader.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/qwen-weight-loader.js
+index 2cd9b50..9a1306d 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/qwen-weight-loader.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/qwen-weight-loader.js
+@@ -1,3 +1,4 @@
++import { markBf16Weight, packedWeightOk } from "./kernels/linear-fast.js";
+ import { AceStepError, planContiguousReads, readEmbeddingRows, readQwen3CheckpointDescriptor, } from "../../core/dist/index.js";
+ import { GpuWeightStore } from "./weights.js";
+ /**
+@@ -44,12 +45,20 @@ export async function loadQwen3TextEncoder(device, source, options = {}) {
+             for (const tensor of run.tensors) {
+                 options.signal?.throwIfAborted();
+                 const bytes = new Uint8Array(payload, tensor.byteStart - run.start, tensor.byteLength);
+-                store.upload(tensor.name, bytes, {
+-                    precision: "f32",
+-                    shape: tensor.shape,
+-                    sourceDtype: tensor.dtype,
+-                    ...(options.signal === undefined ? {} : { signal: options.signal }),
+-                });
++                if (packedWeightOk(tensor, "text")) {
++                    markBf16Weight(store.uploadRaw(tensor.name, bytes, {
++                        shape: tensor.shape,
++                        ...(options.signal === undefined ? {} : { signal: options.signal }),
++                    }).buffer);
++                }
++                else {
++                    store.upload(tensor.name, bytes, {
++                        precision: "f32",
++                        shape: tensor.shape,
++                        sourceDtype: tensor.dtype,
++                        ...(options.signal === undefined ? {} : { signal: options.signal }),
++                    });
++                }
+                 loadedBytes += tensor.byteLength * (tensor.dtype === "BF16" ? 2 : 1);
+                 options.onProgress?.(loadedBytes, descriptor.weightBytesF32, tensor.name);
+             }
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
 index a23d7aa..9798de6 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js

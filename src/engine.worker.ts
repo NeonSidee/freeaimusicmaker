@@ -55,9 +55,9 @@ let appliedTuning = "";
 
 /**
  * What stays on the graphics card between steps and songs:
- *   max   everything (16 GB cards and up)
- *   high  everything for the standard model; the larger model's text encoders reload per song
- *   mid   the main model only (about 3.5 GB)
+ *   max   everything, for either model (16 GB cards and up)
+ *   high  everything for the standard model, about 5 GB (8 GB cards and up)
+ *   mid   the main model only, about 3.5 GB; text encoders reload per song
  *   low   part of the main model; the rest reloads each step
  */
 function applyTuning(tuning: Tuning, model: ModelId) {
@@ -84,7 +84,8 @@ function applyTuning(tuning: Tuning, model: ModelId) {
     budgetBytes: budgets[tuning.tier],
     condition: tuning.tier === "max" || (tuning.tier === "high" && !large),
   };
-  switches.__aceVaeChunkFrames = tuning.tier === "max" || tuning.tier === "high" ? 128 : tuning.tier === "mid" ? 64 : 32;
+  // Longer windows waste less on overlap but need more scratch memory
+  switches.__aceVaeChunkFrames = tuning.tier === "max" ? 128 : tuning.tier === "low" ? 32 : 64;
 }
 
 /** Give back the graphics memory held between songs (the device stays). */

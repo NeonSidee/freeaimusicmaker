@@ -59,9 +59,9 @@ export function estimateVramGb(renderer: string): number | undefined {
 
 export function tierFor(renderer: string, ramGb: number | undefined): MemoryTier {
   const vram = estimateVramGb(renderer);
-  if (vram !== undefined) return vram >= 16 ? "max" : vram >= 10 ? "high" : vram >= 6 ? "mid" : "low";
+  if (vram !== undefined) return vram >= 16 ? "max" : vram >= 8 ? "high" : vram >= 6 ? "mid" : "low";
   // Shared memory: go by how much the computer has in total
-  return ramGb !== undefined && ramGb >= 16 ? "mid" : "low";
+  return ramGb === undefined ? "low" : ramGb >= 32 ? "high" : ramGb >= 16 ? "mid" : "low";
 }
 
 const CAP_KEY = "songgen:tier";
