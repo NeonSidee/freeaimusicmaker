@@ -2,6 +2,8 @@
 // Runs ACE-Step on the visitor's GPU, off the main thread so the page stays responsive.
 import {
   AceStepWebGpu,
+  prewarmTextToMusic,
+  releaseResidentCondition,
   releaseResidentDitWeights,
   releaseResidentVae,
   requestAceDevice,
@@ -44,7 +46,7 @@ let currentJob: Job | undefined;
 // ---- speed tuning: what the engine keeps on the graphics card ----
 interface EngineSwitches {
   __aceReference?: boolean;
-  __aceResident?: { budgetBytes: number } | undefined;
+  __aceResident?: { budgetBytes: number; condition: boolean } | undefined;
   __aceVaeChunkFrames?: number | undefined;
   __aceFastOff?: string | undefined;
 }
@@ -52,12 +54,14 @@ const switches = globalThis as EngineSwitches;
 let appliedTuning = "";
 
 /**
- * high: plenty of graphics memory, keep the whole model loaded.
- * mid:  keep the main model loaded (about 3.5 GB).
- * low:  keep only part of it; the rest is reloaded each step.
+ * What stays on the graphics card between steps and songs:
+ *   max   everything (16 GB cards and up)
+ *   high  everything for the standard model; the larger model's text encoders reload per song
+ *   mid   the main model only (about 3.5 GB)
+ *   low   part of the main model; the rest reloads each step
  */
-function applyTuning(tuning: Tuning) {
-  const key = `${tuning.tier}:${tuning.reference === true}:${tuning.fastOff ?? ""}`;
+function applyTuning(tuning: Tuning, model: ModelId) {
+  const key = `${tuning.tier}:${tuning.reference === true}:${tuning.fastOff ?? ""}:${model}`;
   if (key === appliedTuning) return;
   if (appliedTuning !== "") releaseKept();
   appliedTuning = key;
@@ -67,12 +71,20 @@ function applyTuning(tuning: Tuning) {
     switches.__aceVaeChunkFrames = undefined;
     return;
   }
+  const large = model === "hq";
+  const budgets: Record<MemoryTier, number> = {
+    max: Number.POSITIVE_INFINITY,
+    high: large ? 6.5e9 : Number.POSITIVE_INFINITY,
+    mid: 4.5e9,
+    low: 1.3e9,
+  };
   switches.__aceReference = false;
   switches.__aceFastOff = tuning.fastOff;
   switches.__aceResident = {
-    budgetBytes: tuning.tier === "high" ? Number.POSITIVE_INFINITY : tuning.tier === "mid" ? 4.5e9 : 1.3e9,
+    budgetBytes: budgets[tuning.tier],
+    condition: tuning.tier === "max" || (tuning.tier === "high" && !large),
   };
-  switches.__aceVaeChunkFrames = tuning.tier === "high" ? 128 : tuning.tier === "mid" ? 64 : 32;
+  switches.__aceVaeChunkFrames = tuning.tier === "max" || tuning.tier === "high" ? 128 : tuning.tier === "mid" ? 64 : 32;
 }
 
 /** Give back the graphics memory held between songs (the device stays). */
@@ -81,6 +93,7 @@ function releaseKept() {
   try {
     releaseResidentDitWeights(context.device);
     releaseResidentVae(context.device);
+    releaseResidentCondition(context.device);
   } catch (error) {
     console.warn("Could not release kept weights", error);
   }
@@ -227,14 +240,48 @@ function lyricsFor(settings: SongSettings): string {
   return settings.instrumental || text === "" ? "[Instrumental]" : text;
 }
 
+// ---- warm-up: load the model onto the graphics card before it is asked for ----
+let warming: { controller: AbortController; done: Promise<void> } | undefined;
+
+/** Stop a warm-up in progress and wait for it to let go of the device. */
+async function stopWarming() {
+  const current = warming;
+  if (!current) return;
+  current.controller.abort();
+  await current.done;
+}
+
+function warm(model: ModelId, tuning: Tuning) {
+  if (currentJob || warming || tuning.reference) return;
+  const controller = new AbortController();
+  const done = (async () => {
+    try {
+      applyTuning(tuning, model);
+      await getEngine(model);
+      if (!context) return;
+      await prewarmTextToMusic(context.device, sourcesFor(model), { signal: controller.signal });
+    } catch (error) {
+      // A warm-up is only a head start; the song itself reports real problems.
+      if (!controller.signal.aborted) console.warn("Warm-up stopped", error);
+    }
+  })().finally(() => {
+    if (warming?.controller === controller) warming = undefined;
+  });
+  warming = { controller, done };
+}
+
 function isMemoryError(error: unknown): boolean {
   const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
   return /out of memory|OOM|allocation|DEVICE_LIMIT_EXCEEDED|device (is |was )?lost/i.test(text);
 }
 
+/** The fast engine path failed its own check; the original path should be used instead. */
+class FastPathError extends Error {}
+
 async function generate(jobId: string, settings: SongSettings, seed: number, tuning: Tuning) {
   const job: Job = { id: jobId, controller: new AbortController(), lost: false };
   currentJob = job;
+  await stopWarming();
   networkBytes = 0;
   let lastReport = 0;
   reportBytes = () => {
@@ -245,26 +292,37 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
   };
 
   let tier: MemoryTier = tuning.tier;
+  let reference = tuning.reference === true;
+  const restart = () => {
+    resetGpu();
+    job.lost = false;
+    job.controller = new AbortController();
+  };
   try {
-    for (let attempt = 0; ; attempt += 1) {
+    for (;;) {
       try {
-        applyTuning({ ...tuning, tier });
-        await generateOnce(job, settings, seed, tier);
+        applyTuning({ ...tuning, tier, reference }, settings.model);
+        await generateOnce(job, settings, seed, reference);
         return;
       } catch (error) {
         if (job.controller.signal.aborted && !job.lost) {
           post({ type: "cancelled", jobId });
           return;
         }
-        const memory = job.lost || isMemoryError(error);
-        if (memory && attempt === 0 && !tuning.reference && tier !== "low") {
+        if (!reference && error instanceof FastPathError) {
+          // Something about this graphics driver disagrees with the fast path.
+          console.warn("Fast path check failed; using the original engine", error);
+          reference = true;
+          post({ type: "engine", reference: true, reason: error.message.slice(0, 300) });
+          restart();
+          continue;
+        }
+        if (!reference && tier !== "low" && (job.lost || isMemoryError(error))) {
           // Not enough graphics memory to keep the model loaded: start over, lighter.
           console.warn("Retrying with less graphics memory", error);
           tier = "low";
           post({ type: "tier", tier });
-          resetGpu();
-          job.lost = false;
-          job.controller = new AbortController();
+          restart();
           continue;
         }
         console.error(error);
@@ -282,7 +340,7 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
   }
 }
 
-async function generateOnce(job: Job, settings: SongSettings, seed: number, tier: MemoryTier) {
+async function generateOnce(job: Job, settings: SongSettings, seed: number, reference: boolean) {
   const jobId = job.id;
   post({ type: "stage", jobId, stage: "starting", completed: 0, total: 1 });
   profileSums = {};
@@ -290,30 +348,38 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, tier
   profileStart = performance.now();
   const ace = await getEngine(settings.model);
   prof("engine", performance.now() - profileStart);
+  const device = context!.device;
   const instrumental = lyricsFor(settings) === "[Instrumental]";
-  const result = await ace.generate({
-    prompt: settings.style.trim() || "Catchy modern pop song",
-    lyrics: lyricsFor(settings),
-    durationSeconds: settings.durationSeconds,
-    seed,
-    language: instrumental ? undefined : settings.language,
-    bpm: settings.bpm,
-    keyscale: settings.keyscale,
-    schedule: settings.fast ? turboSchedule({ inferSteps: 4 }) : undefined,
-    signal: job.controller.signal,
-    onProgress: (stage, completed, total) => {
-      profileEvents.push([Math.round(performance.now() - profileStart), stage, completed, total]);
-      post({ type: "stage", jobId, stage, completed, total });
-    },
-  });
+  // A shader a driver rejects does not throw: it silently computes nothing.
+  // Catch that here so a bad result is never handed over as a song.
+  device.pushErrorScope("validation");
+  let problem: GPUError | null = null;
+  let result: Awaited<ReturnType<AceStepWebGpu["generate"]>>;
+  try {
+    result = await ace.generate({
+      prompt: settings.style.trim() || "Catchy modern pop song",
+      lyrics: lyricsFor(settings),
+      durationSeconds: settings.durationSeconds,
+      seed,
+      language: instrumental ? undefined : settings.language,
+      bpm: settings.bpm,
+      keyscale: settings.keyscale,
+      schedule: settings.fast ? turboSchedule({ inferSteps: 4 }) : undefined,
+      signal: job.controller.signal,
+      onProgress: (stage, completed, total) => {
+        profileEvents.push([Math.round(performance.now() - profileStart), stage, completed, total]);
+        post({ type: "stage", jobId, stage, completed, total });
+      },
+    });
+  } finally {
+    problem = await device.popErrorScope().catch(() => null);
+  }
+  if (problem) {
+    console.error("GPU validation:", problem.message);
+    if (!reference) throw new FastPathError(problem.message);
+  }
   const generatedMs = performance.now() - profileStart;
-  post({ type: "download", jobId, loadedBytes: networkBytes });
-  post({ type: "stage", jobId, stage: "encoding mp3", completed: 0, total: 1 });
-  const wav = result.toBlob(16);
-  const mp3Start = performance.now();
-  const mp3 = await encodeMp3(result.pcm, result.samplesPerChannel, result.sampleRate);
-  prof("mp3", performance.now() - mp3Start);
-  // A quick fingerprint of the audio, to compare runs when tuning
+  // A quick fingerprint of the audio: catches silence and NaN, and compares runs when tuning
   let peak = 0;
   let energy = 0;
   for (let i = 0; i < result.pcm.length; i += 97) {
@@ -321,13 +387,18 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, tier
     if (v > peak) peak = v;
     energy += v * v;
   }
+  const rms = Math.sqrt(energy / Math.max(1, result.pcm.length / 97));
+  if (!reference && !(Number.isFinite(rms) && rms > 1e-6 && peak < 50)) {
+    throw new FastPathError(`Unusable audio (rms ${rms}, peak ${peak})`);
+  }
+  post({ type: "download", jobId, loadedBytes: networkBytes });
+  const wav = result.toBlob(16);
   post({
     type: "profile",
     jobId,
     profile: {
       seconds: settings.durationSeconds,
       fast: settings.fast,
-      tier,
       mode: appliedTuning,
       totalMs: Math.round(performance.now() - profileStart),
       generateMs: Math.round(generatedMs),
@@ -335,10 +406,10 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, tier
         Object.entries(profileSums).map(([k, v]) => [k, { ms: Math.round(v.ms), n: v.n, mb: Math.round(v.mb) }]),
       ),
       events: profileEvents,
-      audio: { peak: +peak.toFixed(4), rms: +Math.sqrt(energy / (result.pcm.length / 97)).toFixed(5) },
+      audio: { peak: +peak.toFixed(4), rms: +rms.toFixed(5) },
     },
   });
-  post({ type: "done", jobId, seed: result.seed, durationSeconds: result.durationSeconds, wav, mp3 });
+  post({ type: "done", jobId, seed: result.seed, durationSeconds: result.durationSeconds, wav });
 }
 
 function friendlyError(error: unknown, settings: SongSettings): string {
@@ -357,33 +428,14 @@ function friendlyError(error: unknown, settings: SongSettings): string {
   return `Something went wrong while making the song: ${text}`;
 }
 
-async function encodeMp3(pcm: Float32Array, samples: number, sampleRate: number): Promise<Blob> {
-  const { Mp3Encoder } = await import("@breezystack/lamejs");
-  const encoder = new Mp3Encoder(2, sampleRate, 192);
-  const block = 1152 * 20;
-  const left = new Int16Array(block);
-  const right = new Int16Array(block);
-  const parts: BlobPart[] = [];
-  const toInt16 = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
-  for (let offset = 0; offset < samples; offset += block) {
-    const n = Math.min(block, samples - offset);
-    for (let i = 0; i < n; i++) {
-      left[i] = toInt16(pcm[offset + i]!);
-      right[i] = toInt16(pcm[samples + offset + i]!);
-    }
-    const chunk = encoder.encodeBuffer(left.subarray(0, n), right.subarray(0, n));
-    if (chunk.length) parts.push(chunk.slice());
-  }
-  const tail = encoder.flush();
-  if (tail.length) parts.push(tail.slice());
-  return new Blob(parts, { type: "audio/mpeg" });
-}
-
 self.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data;
   switch (message.type) {
     case "generate":
       void generate(message.jobId, message.settings, message.seed, message.tuning);
+      break;
+    case "warm":
+      warm(message.model, message.tuning);
       break;
     case "cancel":
       currentJob?.controller.abort();
@@ -393,7 +445,7 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
       break;
     case "release":
       // Only ever between songs: frees all graphics memory this tab holds.
-      if (!currentJob) resetGpu();
+      if (!currentJob) void stopWarming().then(() => { if (!currentJob) resetGpu(); });
       break;
   }
 };

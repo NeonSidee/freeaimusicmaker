@@ -300,10 +300,10 @@ index 8868801..c62a231 100644
          key: scratch.crossKNormed,
          value: scratch.crossV,
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.d.ts b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.d.ts
-index 19cd2d5..07d7ebd 100644
+index 19cd2d5..daf848c 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.d.ts
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.d.ts
-@@ -34,4 +34,10 @@ export { COPY_ROWS_WGSL, EMBEDDING_BF16_WGSL, prepareCopyRows, prepareEmbeddingB
+@@ -34,4 +34,21 @@ export { COPY_ROWS_WGSL, EMBEDDING_BF16_WGSL, prepareCopyRows, prepareEmbeddingB
  export { adapterIntermediateWidth, encodeAdapterDeltas, layerAdapters, type DitAdapter, type DitAdapterLayer, type DitAdapterModule, type DitLayerAdapter, } from "./dit-adapters.js";
  export { encodeAudioDetokenizer, encodeAudioTokenizer, type AudioDetokenizerGpuWeights, type AudioTokenizerGpuWeights, type EncodedAudioStage, } from "./audio-tokenizer.js";
  export { computeCoverHints, decodeAudioCodes, encodeAudioCodes, loadAceAudioTokenizer, type LoadAceAudioTokenizerOptions, type LoadedAceAudioTokenizer, } from "./audio-tokenizer-loader.js";
@@ -313,18 +313,31 @@ index 19cd2d5..07d7ebd 100644
 +export declare function residentDitBytes(device: GPUDevice): number;
 +/** Free VAE decoder weights kept on the GPU between generations. Call only while idle. */
 +export declare function releaseResidentVae(device: GPUDevice): void;
++/** Free text encoders kept on the GPU between generations. Call only while idle. */
++export declare function releaseResidentCondition(device: GPUDevice): void;
++/** Load the weights a host keeps resident ahead of the first generation. Never run alongside one. */
++export declare function prewarmTextToMusic(device: GPUDevice, sources: {
++    readonly qwen: import("../../core/dist/index.js").ModelSource;
++    readonly vae: import("../../core/dist/index.js").ModelSource;
++    readonly ace: import("../../core/dist/index.js").ModelSource;
++}, options?: {
++    readonly signal?: AbortSignal;
++    readonly onProgress?: (part: string, done: number, total: number) => void;
++}): Promise<void>;
  //# sourceMappingURL=index.d.ts.map
 \ No newline at end of file
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.js
-index e09ed93..e48251f 100644
+index e09ed93..b1de7d0 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.js
-@@ -34,4 +34,6 @@ export { COPY_ROWS_WGSL, EMBEDDING_BF16_WGSL, prepareCopyRows, prepareEmbeddingB
+@@ -34,4 +34,8 @@ export { COPY_ROWS_WGSL, EMBEDDING_BF16_WGSL, prepareCopyRows, prepareEmbeddingB
  export { adapterIntermediateWidth, encodeAdapterDeltas, layerAdapters, } from "./dit-adapters.js";
  export { encodeAudioDetokenizer, encodeAudioTokenizer, } from "./audio-tokenizer.js";
  export { computeCoverHints, decodeAudioCodes, encodeAudioCodes, loadAceAudioTokenizer, } from "./audio-tokenizer-loader.js";
 +export { releaseResidentDitWeights, residentDitBytes } from "./ace-dit-weight-reader.js";
 +export { releaseResidentVae } from "./vae-weight-loader.js";
++export { releaseResidentCondition } from "./text-condition-pipeline.js";
++export { prewarmTextToMusic } from "./text-to-music.js";
  //# sourceMappingURL=index.js.map
 \ No newline at end of file
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/attention-fast.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/attention-fast.js
@@ -922,7 +935,7 @@ index 0000000..5d749bc
 +    };
 +}
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
-index a23d7aa..6d7d329 100644
+index a23d7aa..9798de6 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
 @@ -1,3 +1,4 @@
@@ -939,25 +952,70 @@ index a23d7aa..6d7d329 100644
      let disposed = false;
      let active = 0;
      return {
+@@ -139,4 +140,36 @@ export async function loadTextConditionPipeline(device, qwenSource, aceSource, o
+         },
+     };
+ }
++const residentCondition = new WeakMap();
++/**
++ * The text encoders are the same for every prompt. A host with graphics
++ * memory to spare opts in with `globalThis.__aceResident.condition = true`
++ * and they stay loaded between generations instead of being read, converted
++ * and uploaded again for each one.
++ */
++export async function loadTextConditionPipelineResident(device, qwenSource, aceSource, options = {}) {
++    const config = globalThis.__aceResident;
++    if (config === undefined || config === null || config === false || config.condition !== true) {
++        return await loadTextConditionPipeline(device, qwenSource, aceSource, options);
++    }
++    let byKey = residentCondition.get(device);
++    if (byKey === undefined) {
++        byKey = new Map();
++        residentCondition.set(device, byKey);
++    }
++    const key = `${qwenSource.id}|${aceSource.id}`;
++    let kept = byKey.get(key);
++    if (kept === undefined) {
++        const loaded = await loadTextConditionPipeline(device, qwenSource, aceSource, options);
++        kept = { encode: loaded.encode, dispose: () => { }, release: loaded.dispose };
++        byKey.set(key, kept);
++    }
++    return kept;
++}
++/** Free resident text encoders on `device`. Call only between generations. */
++export function releaseResidentCondition(device) {
++    for (const kept of residentCondition.get(device)?.values() ?? [])
++        kept.release();
++    residentCondition.delete(device);
++}
+ //# sourceMappingURL=text-condition-pipeline.js.map
+\ No newline at end of file
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
-index 0718412..b01cbea 100644
+index 0718412..9c701cd 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
-@@ -5,10 +5,11 @@ import { runAceDitForwardStreaming } from "./ace-dit-streaming.js";
+@@ -1,14 +1,16 @@
+ import { AceStepError, bf16ToFloat32, buildRepaintContext, buildRepaintMask, buildSoftRepaintMask, buildTaskContext, coverNoiseStart, coverSteps, dcwSettingsFor, nonCoverContext, readSilenceLatent, readTensorBytes, readTextToMusicContext, renoise, resolveRepaintConfig, ropeTables, seededNoise, timestepFrequencies, turboSchedule, } from "../../core/dist/index.js";
+-import { openAceDitWeightReader } from "./ace-dit-weight-reader.js";
++import { openAceDitWeightReader, residentDitBytes } from "./ace-dit-weight-reader.js";
++import { fastKernelsEnabled } from "./kernels/linear-fast.js";
+ import { computeCoverHints } from "./audio-tokenizer-loader.js";
+ import { runAceDitForwardStreaming } from "./ace-dit-streaming.js";
  import { DitModelScratch, paddedFrameCount } from "./dit-model.js";
  import { ApgGuidance } from "./guidance/index.js";
  import { ComputePipelineCache, createStorageBuffer } from "./kernels/index.js";
 +import { sharedPipelineCache } from "./kernels/dispatch.js";
  import { runSftSampleGpu } from "./sft-sampler.js";
- import { loadTextConditionPipeline, } from "./text-condition-pipeline.js";
+-import { loadTextConditionPipeline, } from "./text-condition-pipeline.js";
 -import { decodeOobleckTiled } from "./vae-decoder.js";
 -import { loadVaeDecoder } from "./vae-weight-loader.js";
++import { loadTextConditionPipelineResident as loadTextConditionPipeline, } from "./text-condition-pipeline.js";
 +import { decodeOobleckTiled, vaeChunkFramesFor } from "./vae-decoder.js";
 +import { loadVaeDecoderResident as loadVaeDecoder } from "./vae-weight-loader.js";
  import { readBufferBytes } from "./weights.js";
  import { adapterIntermediateWidth } from "./dit-adapters.js";
  /**
-@@ -35,11 +36,14 @@ export async function generateTextToMusic(device, sources, input) {
+@@ -35,11 +37,14 @@ export async function generateTextToMusic(device, sources, input) {
          : undefined;
      const guidance = input.guidance ?? autoGuidance;
      const progress = input.onProgress;
@@ -973,7 +1031,7 @@ index 0718412..b01cbea 100644
      let condition;
      let nonCoverCondition;
      try {
-@@ -58,6 +62,7 @@ export async function generateTextToMusic(device, sources, input) {
+@@ -58,6 +63,7 @@ export async function generateTextToMusic(device, sources, input) {
      finally {
          pipeline.dispose();
      }
@@ -981,7 +1039,7 @@ index 0718412..b01cbea 100644
      const owned = [];
      const store = (values, label) => {
          const buffer = createStorageBuffer(device, values, label);
-@@ -280,16 +285,18 @@ export async function generateTextToMusic(device, sources, input) {
+@@ -280,16 +286,18 @@ export async function generateTextToMusic(device, sources, input) {
          owned.length = 0;
          input.signal?.throwIfAborted();
          progress?.("vae", 0, 1);
@@ -1001,6 +1059,43 @@ index 0718412..b01cbea 100644
              progress?.("vae", 1, 1);
              return {
                  pcm: decoded.pcm,
+@@ -314,4 +322,35 @@ export async function generateTextToMusic(device, sources, input) {
+         cache.clear();
+     }
+ }
++/**
++ * Load everything a host has opted to keep resident (`globalThis.__aceResident`)
++ * before the first generation asks for it: text encoders, DiT layers up to
++ * the budget, VAE decoder. Safe to abort at any point; whatever was loaded
++ * stays and the next generation picks up from there. Must not run at the
++ * same time as a generation.
++ */
++export async function prewarmTextToMusic(device, sources, options = {}) {
++    const config = globalThis.__aceResident;
++    if (config === undefined || config === null || config === false)
++        return;
++    const signalOption = options.signal === undefined ? {} : { signal: options.signal };
++    const reader = await openAceDitWeightReader(device, sources.ace, signalOption);
++    const packed = fastKernelsEnabled("linear");
++    (await reader.loadModelHead(signalOption)).dispose();
++    for (let index = 0; index < reader.descriptor.ditConfig.numHiddenLayers; index += 1) {
++        options.signal?.throwIfAborted();
++        const before = residentDitBytes(device);
++        (await reader.loadLayer(index, { ...signalOption, packed })).dispose();
++        options.onProgress?.("dit", index + 1, reader.descriptor.ditConfig.numHiddenLayers);
++        // Past the budget a layer is loaded and dropped again: nothing left to gain.
++        if (residentDitBytes(device) === before)
++            break;
++    }
++    options.signal?.throwIfAborted();
++    (await loadVaeDecoder(device, sources.vae, signalOption)).dispose();
++    if (config.condition === true) {
++        options.signal?.throwIfAborted();
++        (await loadTextConditionPipeline(device, sources.qwen, sources.ace, signalOption)).dispose();
++    }
++}
+ //# sourceMappingURL=text-to-music.js.map
+\ No newline at end of file
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
 index e5f0e79..ed666b6 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js

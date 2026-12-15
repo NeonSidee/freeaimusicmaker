@@ -15,7 +15,7 @@ export interface SongSettings {
 }
 
 /** How much graphics memory the engine may keep hold of between steps and songs. */
-export type MemoryTier = "high" | "mid" | "low";
+export type MemoryTier = "max" | "high" | "mid" | "low";
 
 export interface Tuning {
   readonly tier: MemoryTier;
@@ -27,6 +27,7 @@ export interface Tuning {
 
 export type ToWorker =
   | { type: "generate"; jobId: string; settings: SongSettings; seed: number; tuning: Tuning }
+  | { type: "warm"; model: ModelId; tuning: Tuning }
   | { type: "cancel" }
   | { type: "clearCache" }
   | { type: "release" };
@@ -34,10 +35,11 @@ export type ToWorker =
 export type FromWorker =
   | { type: "stage"; jobId: string; stage: string; completed: number; total: number }
   | { type: "download"; jobId: string; loadedBytes: number }
-  | { type: "done"; jobId: string; seed: number; durationSeconds: number; wav: Blob; mp3: Blob }
+  | { type: "done"; jobId: string; seed: number; durationSeconds: number; wav: Blob }
   | { type: "error"; jobId: string; message: string }
   | { type: "cancelled"; jobId: string }
   | { type: "profile"; jobId: string; profile: unknown }
   | { type: "tier"; tier: MemoryTier }
+  | { type: "engine"; reference: true; reason: string }
   | { type: "cacheCleared" }
   | { type: "deviceLost"; message: string };

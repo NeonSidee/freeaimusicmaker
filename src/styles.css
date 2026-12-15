@@ -1217,3 +1217,28 @@ input[type="range"]::-moz-range-thumb {
 #meter {
   transition: none;
 }
+
+/* Song actions that are busy */
+.song .actions button:disabled {
+  color: var(--muted);
+  cursor: progress;
+  text-decoration: none;
+}
+
+/* The technical reason behind an error, for people helping someone else */
+.error-details {
+  color: var(--muted);
+}
+.error-details summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.error-details p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#storage-line {
+  margin-top: -6px;
+}

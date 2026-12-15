@@ -9,7 +9,8 @@ export interface SavedSong {
   readonly seed: number;
   readonly durationSeconds: number;
   readonly wav: Blob;
-  readonly mp3: Blob;
+  /** Made in the background after the song; absent until then. */
+  readonly mp3?: Blob | undefined;
 }
 
 const DB_NAME = "songgen";
@@ -48,6 +49,16 @@ export async function listSongs(): Promise<SavedSong[]> {
     return songs.sort((a, b) => b.createdAt - a.createdAt);
   } catch {
     return [];
+  }
+}
+
+/** Add the finished MP3 to a saved song. */
+export async function attachMp3(id: string, mp3: Blob): Promise<void> {
+  try {
+    const song = await run<SavedSong | undefined>("readonly", (s) => s.get(id) as IDBRequest<SavedSong | undefined>);
+    if (song) await run("readwrite", (s) => s.put({ ...song, mp3 }));
+  } catch (error) {
+    console.warn("Could not save the MP3 to history", error);
   }
 }
 

@@ -1,7 +1,8 @@
 import "@fontsource-variable/bricolage-grotesque/opsz.css";
 import "@fontsource-variable/instrument-sans";
 import { inspectWebGpuSupport } from "@zeon.net/ace-step-webgpu";
-import { deleteSong, listSongs, saveSong, titleFor, type SavedSong } from "./history";
+import { attachMp3, deleteSong, listSongs, saveSong, titleFor, type SavedSong } from "./history";
+import type { Mp3Reply, Mp3Request } from "./mp3.worker";
 import { CACHE_NAME } from "./cache";
 import { nextExample } from "./examples";
 import { MODELS, formatGb, type ModelId } from "./models";
@@ -32,7 +33,9 @@ const errorEl = $<HTMLParagraphElement>("error");
 const songList = $<HTMLOListElement>("song-list");
 const songsEmpty = $<HTMLParagraphElement>("songs-empty");
 const songsSection = $<HTMLElement>("songs-section");
-const cacheSizeEl = $<HTMLSpanElement>("cache-size");
+const storageTextEl = $<HTMLSpanElement>("storage-text");
+const errorDetailsEl = $<HTMLDetailsElement>("error-details");
+const errorDetailsText = $<HTMLParagraphElement>("error-details-text");
 const storageLineEl = $<HTMLParagraphElement>("storage-line");
 
 const LANGUAGES: [string, string][] = [
@@ -100,6 +103,7 @@ async function checkSetup() {
     if (finished && !stored) localStorage.removeItem(readyKey(id));
   }
   updateFirstRunNote();
+  void updateStorage();
 }
 
 function updateFirstRunNote() {
@@ -187,40 +191,55 @@ $<HTMLButtonElement>("surprise").addEventListener("click", () => {
 
 let gpuSupported = false;
 async function checkGpu() {
+  const ua = navigator.userAgent;
+  const mobile = /Mobi|Android|iPhone|iPad/i.test(ua);
+  // Chrome, Edge and their relatives are where this is known to work well
+  const chromium = /Chrome\/\d+/.test(ua);
+  const browserAdvice = "Open this page in Chrome or Edge on a computer.";
   if (!(navigator as Navigator & { gpu?: GPU }).gpu) {
-    setPill("unsupported", "This browser can't run the AI");
     showError(
-      /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)
-        ? "Phones and tablets can't run the music model yet. Open this page on a computer in Chrome or Edge."
-        : "This browser can't make songs yet. Open this page in Chrome or Edge on a computer.",
+      mobile
+        ? "Phones and tablets can't run the music AI yet. Open this page on a computer in Chrome or Edge."
+        : `This browser can't make songs yet. ${browserAdvice}`,
+      `The browser has no graphics API for this (navigator.gpu is missing). ${ua}`,
     );
     return;
   }
   try {
     const report = await inspectWebGpuSupport({ powerPreference: "high-performance" });
     if (!report.supported) {
-      setPill("unsupported", "This computer isn't supported");
-      showError("This computer can't make songs here. Try Chrome or Edge on a computer with a more recent graphics card.");
-      console.info(report.reasons.join(" "));
+      const reasons = report.reasons.join(" ");
+      const noGraphics = /No WebGPU adapter|requestAdapter failed|does not expose/i.test(reasons);
+      // No adapter is a browser or settings problem, not an old graphics card.
+      const message = !noGraphics
+        ? "This computer's graphics card is too old to make songs here. A computer with a newer graphics card will work."
+        : chromium
+          ? "Graphics acceleration is turned off in this browser, so it can't make songs. Turn on “Use graphics acceleration when available” in the browser's settings, restart the browser and come back. If it's already on, update the browser and your graphics driver."
+          : `This browser can't make songs on this computer yet. ${browserAdvice}`;
+      showError(message, `${reasons} ${report.adapter?.label ?? ""} ${ua}`);
       return;
     }
     gpuSupported = true;
-    setPill("ready", "Ready to make music");
-  } catch {
-    setPill("unsupported", "Not ready");
-    showError("Your browser couldn't get ready to make songs. Check that hardware acceleration is on in your browser settings, then reload.");
+  } catch (error) {
+    showError(
+      `This browser couldn't get ready to make songs. ${browserAdvice}`,
+      `${error instanceof Error ? error.message : String(error)} ${ua}`,
+    );
   }
 }
-// The page only speaks up when something is wrong; the card's message says what to do.
-function setPill(_state: string, _text: string) {}
 
+// Says what is saved on this device and offers to delete it. Shown whenever
+// there is something saved, including a setup that was interrupted.
 async function updateStorage() {
   try {
     const { usage } = await navigator.storage.estimate();
-    // Only worth mentioning once the AI itself is stored (songs alone are tiny)
-    const saved = (usage ?? 0) > 200 * 1024 * 1024;
-    cacheSizeEl.textContent = saved ? formatGb(usage!) : "";
+    const saved = (usage ?? 0) > 20 * 1024 * 1024 && !activeJob;
     storageLineEl.hidden = !saved;
+    if (!saved) return;
+    const ready = Object.values(setupDone).some(Boolean);
+    storageTextEl.textContent = ready
+      ? `The music AI is saved on this computer (${formatGb(usage!)}), so songs start quickly.`
+      : `Part of the music AI is saved on this computer (${formatGb(usage!)}). Setup carries on from there.`;
   } catch {
     storageLineEl.hidden = true;
   }
@@ -357,12 +376,18 @@ function runNext() {
 function onWorkerMessage(message: FromWorker) {
   if (message.type === "cacheCleared") {
     void checkSetup();
-    void updateStorage();
+    // The browser's own tally lags a few seconds behind a delete
+    storageLineEl.hidden = true;
+    window.setTimeout(() => void updateStorage(), 6000);
     return;
   }
   if (message.type === "deviceLost") return; // only sent while idle; the next song starts clean
   if (message.type === "tier") {
     rememberTier(message.tier);
+    return;
+  }
+  if (message.type === "engine") {
+    rememberReferenceEngine(message.reason);
     return;
   }
   if (!activeJob || message.jobId !== activeJob.id) return;
@@ -391,8 +416,8 @@ function onWorkerMessage(message: FromWorker) {
         seed: message.seed,
         durationSeconds: message.durationSeconds,
         wav: message.wav,
-        mp3: message.mp3,
       };
+      void makeMp3(song);
       void saveSong(song)
         .then(() => renderSongs(job.id))
         .then(() => {
@@ -427,18 +452,46 @@ function finishAll() {
 
 // ---------- graphics memory ----------
 
-// The fast engine path. Off until it has been checked against the original on real hardware.
-const FAST_ENGINE = false;
+// The fast engine path: checked against the original engine on real hardware
+// (same song to within rounding). If it ever fails its own check on some
+// graphics driver, the worker falls back to the original engine and this
+// browser remembers that for a week, or until the engine changes.
+const FAST_ENGINE = true;
+const ENGINE_VERSION = 1;
+const ENGINE_KEY = "songgen:engine";
+function referenceEngineRemembered(): boolean {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ENGINE_KEY) ?? "null") as { version: number; at: number } | null;
+    return saved !== null && saved.version === ENGINE_VERSION && Date.now() - saved.at < 7 * 86_400_000;
+  } catch {
+    return false;
+  }
+}
+function rememberReferenceEngine(reason: string) {
+  console.warn("Using the original engine on this device:", reason);
+  try {
+    localStorage.setItem(ENGINE_KEY, JSON.stringify({ version: ENGINE_VERSION, at: Date.now(), reason }));
+  } catch {
+    /* storage blocked */
+  }
+}
 
 /** Engine settings for this computer. `songgen:tuning` in localStorage overrides them when testing. */
 function tuning(): Tuning {
   let override: Partial<Tuning> = {};
   try {
-    override = JSON.parse(localStorage.getItem("songgen:tuning") ?? "{}") as Partial<Tuning>;
+    // sessionStorage first: a test in one tab should not change the others
+    override = JSON.parse(
+      sessionStorage.getItem("songgen:tuning") ?? localStorage.getItem("songgen:tuning") ?? "{}",
+    ) as Partial<Tuning>;
   } catch {
     /* ignore a malformed override */
   }
-  return { tier: override.tier ?? memoryTier(), reference: override.reference ?? !FAST_ENGINE, fastOff: override.fastOff };
+  return {
+    tier: override.tier ?? memoryTier(),
+    reference: override.reference ?? (!FAST_ENGINE || referenceEngineRemembered()),
+    fastOff: override.fastOff,
+  };
 }
 
 // The AI stays loaded between songs so the next one starts at once. It is let
@@ -447,17 +500,34 @@ function tuning(): Tuning {
 const RELEASE_IDLE_MS = 10 * 60_000;
 const RELEASE_HIDDEN_MS = 2 * 60_000;
 let releaseTimer = 0;
+let warmed = false;
 function scheduleRelease() {
   window.clearTimeout(releaseTimer);
   if (!worker || activeJob) return;
   releaseTimer = window.setTimeout(
     () => {
-      if (!activeJob) worker?.postMessage({ type: "release" } satisfies ToWorker);
+      if (activeJob) return;
+      worker?.postMessage({ type: "release" } satisfies ToWorker);
+      warmed = false; // the next visit to the form warms it again
     },
     document.hidden ? RELEASE_HIDDEN_MS : RELEASE_IDLE_MS,
   );
 }
 document.addEventListener("visibilitychange", scheduleRelease);
+
+// A head start: once someone starts filling the form in, load the AI onto the
+// graphics card so their song starts composing the moment they ask. Only when
+// the AI is already saved on this computer; it never triggers a download.
+function warmUp() {
+  if (warmed || activeJob || !gpuSupported) return;
+  const model = selectedModel();
+  if (!setupDone[model]) return;
+  warmed = true;
+  send({ type: "warm", model, tuning: tuning() });
+  scheduleRelease();
+}
+form.addEventListener("focusin", warmUp);
+form.addEventListener("pointerdown", warmUp);
 
 $<HTMLButtonElement>("cancel").addEventListener("click", () => {
   if (!activeJob) return;
@@ -481,10 +551,9 @@ function setBusy(busy: boolean) {
 // between reports it creeps forward at the pace the previous units took.
 const STAGES: Record<string, { label: string; from: number; to: number }> = {
   starting: { label: "Getting ready", from: 0, to: 0.02 },
-  conditioning: { label: "Reading your lyrics and sound", from: 0.02, to: 0.1 },
-  sampling: { label: "Composing", from: 0.1, to: 0.72 },
-  vae: { label: "Rendering the audio", from: 0.72, to: 0.99 },
-  "encoding mp3": { label: "Saving the MP3", from: 0.99, to: 1 },
+  conditioning: { label: "Reading your lyrics and sound", from: 0.02, to: 0.28 },
+  sampling: { label: "Composing", from: 0.28, to: 0.62 },
+  vae: { label: "Rendering the audio", from: 0.62, to: 1 },
 };
 
 const meter = {
@@ -597,12 +666,16 @@ function renderTime() {
   timeEl.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function showError(text: string) {
+function showError(text: string, details = "") {
   errorEl.textContent = text;
   errorEl.hidden = false;
+  errorDetailsText.textContent = details.trim();
+  errorDetailsEl.hidden = details.trim() === "";
+  errorDetailsEl.open = false;
 }
 function hideError() {
   errorEl.hidden = true;
+  errorDetailsEl.hidden = true;
 }
 
 window.addEventListener("beforeunload", (event) => {
@@ -611,7 +684,12 @@ window.addEventListener("beforeunload", (event) => {
 
 // ---------- song list ----------
 
-let liveUrls: string[] = [];
+interface SongNode {
+  li: HTMLLIElement;
+  audio: HTMLAudioElement;
+  urls: string[];
+}
+const songNodes = new Map<string, SongNode>();
 
 function slug(text: string) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "song";
@@ -621,54 +699,136 @@ function clock(seconds: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+// ---------- MP3s, made in the background ----------
+
+let mp3Worker: Worker | undefined;
+const mp3Jobs = new Map<string, Promise<Blob>>();
+const mp3Waiting = new Map<string, { resolve: (mp3: Blob) => void; reject: (error: Error) => void }>();
+const mp3Ready = new Map<string, Blob>();
+
+/** The song's MP3, encoding it first if that hasn't happened yet. */
+function makeMp3(song: SavedSong): Promise<Blob> {
+  const ready = song.mp3 ?? mp3Ready.get(song.id);
+  if (ready) return Promise.resolve(ready);
+  let job = mp3Jobs.get(song.id);
+  if (!job) {
+    if (!mp3Worker) {
+      mp3Worker = new Worker(new URL("./mp3.worker.ts", import.meta.url), { type: "module" });
+      mp3Worker.onmessage = (event: MessageEvent<Mp3Reply>) => {
+        const reply = event.data;
+        const waiting = mp3Waiting.get(reply.id);
+        mp3Waiting.delete(reply.id);
+        if ("mp3" in reply) waiting?.resolve(reply.mp3);
+        else waiting?.reject(new Error(reply.error));
+      };
+    }
+    job = new Promise<Blob>((resolve, reject) => {
+      mp3Waiting.set(song.id, { resolve, reject });
+      mp3Worker!.postMessage({ id: song.id, wav: song.wav } satisfies Mp3Request);
+    });
+    mp3Jobs.set(song.id, job);
+    job.then(
+      (mp3) => {
+        mp3Ready.set(song.id, mp3);
+        void attachMp3(song.id, mp3);
+      },
+      (error: unknown) => {
+        mp3Jobs.delete(song.id);
+        console.warn("MP3 encoding failed", error);
+      },
+    );
+  }
+  return job;
+}
+
+function saveFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function buildSong(song: SavedSong): SongNode {
+  const li = document.createElement("li");
+
+  const info = document.createElement("div");
+  const title = document.createElement("h3");
+  title.textContent = song.title;
+  const meta = document.createElement("p");
+  meta.className = "meta";
+  const style = song.settings.style.trim() || (song.settings.instrumental ? "Instrumental" : "Pop");
+  meta.textContent = `${clock(song.durationSeconds)}, ${style.length > 70 ? `${style.slice(0, 69)}…` : style}`;
+  meta.title = `Seed ${song.seed}`;
+  info.append(title, meta);
+
+  const wavUrl = URL.createObjectURL(song.wav);
+  const { wrap: player, audio } = createPlayer(wavUrl, song.durationSeconds, song.title);
+
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  const name = `${slug(song.title)}-${song.seed}`;
+  const mp3Button = actionButton("Download MP3", () => {
+    if (mp3Button.disabled) return;
+    mp3Button.disabled = true;
+    mp3Button.textContent = "Getting your MP3 ready…";
+    makeMp3(song)
+      .then((mp3) => saveFile(mp3, `${name}.mp3`))
+      .catch(() => showError("The MP3 couldn't be made. The WAV download still works."))
+      .finally(() => {
+        mp3Button.disabled = false;
+        mp3Button.textContent = "Download MP3";
+      });
+  });
+  actions.append(
+    mp3Button,
+    downloadLink("WAV", wavUrl, `${name}.wav`),
+    actionButton("Make another version", () =>
+      startJobs([{ id: crypto.randomUUID(), settings: song.settings, seed: randomSeed(), versionLabel: "" }]),
+    ),
+    actionButton("Edit and try again", () => {
+      writeSettings(song.settings);
+      form.scrollIntoView({ behavior: "smooth", block: "start" });
+      lyricsEl.focus({ preventScroll: true });
+    }),
+    actionButton("Delete", () => void deleteSong(song.id).then(() => renderSongs()), "delete"),
+  );
+
+  li.append(info, player, actions);
+  return { li, audio, urls: [wavUrl] };
+}
+
+// Songs already on the page are left alone, so a song that is playing keeps
+// playing when a new one arrives.
 async function renderSongs(freshId?: string) {
   const songs = await listSongs();
-  playing?.audio.pause();
-  playing = undefined;
-  for (const url of liveUrls) URL.revokeObjectURL(url);
-  liveUrls = [];
-  songList.replaceChildren();
   songsEmpty.hidden = true;
   songsSection.hidden = songs.length === 0;
 
+  const keep = new Set(songs.map((song) => song.id));
+  for (const [id, node] of songNodes) {
+    if (keep.has(id)) continue;
+    node.audio.pause();
+    if (playing?.audio === node.audio) playing = undefined;
+    node.li.remove();
+    for (const url of node.urls) URL.revokeObjectURL(url);
+    songNodes.delete(id);
+  }
+
+  let previous: Element | null = null;
   for (const song of songs) {
-    const li = document.createElement("li");
-    li.className = song.id === freshId ? "song fresh" : "song";
-
-    const info = document.createElement("div");
-    const title = document.createElement("h3");
-    title.textContent = song.title;
-    const meta = document.createElement("p");
-    meta.className = "meta";
-    const style = song.settings.style.trim() || (song.settings.instrumental ? "Instrumental" : "Pop");
-    meta.textContent = `${clock(song.durationSeconds)}, ${style.length > 70 ? `${style.slice(0, 69)}…` : style}`;
-    meta.title = `Seed ${song.seed}`;
-    info.append(title, meta);
-
-    const mp3Url = URL.createObjectURL(song.mp3);
-    const wavUrl = URL.createObjectURL(song.wav);
-    liveUrls.push(mp3Url, wavUrl);
-    const player = createPlayer(mp3Url, song.durationSeconds, song.title);
-
-    const actions = document.createElement("div");
-    actions.className = "actions";
-    const name = `${slug(song.title)}-${song.seed}`;
-    actions.append(
-      downloadLink("Download MP3", mp3Url, `${name}.mp3`),
-      downloadLink("WAV", wavUrl, `${name}.wav`),
-      actionButton("Make another version", () =>
-        startJobs([{ id: crypto.randomUUID(), settings: song.settings, seed: randomSeed(), versionLabel: "" }]),
-      ),
-      actionButton("Edit and try again", () => {
-        writeSettings(song.settings);
-        form.scrollIntoView({ behavior: "smooth", block: "start" });
-        lyricsEl.focus({ preventScroll: true });
-      }),
-      actionButton("Delete", () => void deleteSong(song.id).then(() => renderSongs()), "delete"),
-    );
-
-    li.append(info, player, actions);
-    songList.append(li);
+    let node = songNodes.get(song.id);
+    if (!node) {
+      node = buildSong(song);
+      songNodes.set(song.id, node);
+    }
+    node.li.className = song.id === freshId ? "song fresh" : "song";
+    const expected: Element | null = previous ? previous.nextElementSibling : songList.firstElementChild;
+    if (expected !== node.li) songList.insertBefore(node.li, expected);
+    previous = node.li;
   }
 }
 
@@ -677,7 +837,7 @@ let playing: { audio: HTMLAudioElement; button: HTMLButtonElement } | undefined;
 const PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
 const PAUSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>';
 
-function createPlayer(src: string, duration: number, title: string): HTMLElement {
+function createPlayer(src: string, duration: number, title: string): { wrap: HTMLElement; audio: HTMLAudioElement } {
   const wrap = document.createElement("div");
   wrap.className = "player";
   const audio = new Audio();
@@ -737,7 +897,7 @@ function createPlayer(src: string, duration: number, title: string): HTMLElement
   });
 
   wrap.append(button, seek, time);
-  return wrap;
+  return { wrap, audio };
 }
 
 function downloadLink(text: string, href: string, filename: string) {
@@ -775,6 +935,14 @@ themeBtn.addEventListener("click", () => {
 });
 
 void checkGpu();
+
+// Start the engine's worker early (it does nothing until asked). The page then
+// keeps working even if the site is updated while it is open.
+const whenIdle: (run: () => void) => void =
+  "requestIdleCallback" in window ? (run) => window.requestIdleCallback(run, { timeout: 4000 }) : (run) => window.setTimeout(run, 1500);
+whenIdle(() => {
+  if (gpuSupported) getWorker();
+});
 void checkSetup();
 void renderSongs();
 void updateStorage();
