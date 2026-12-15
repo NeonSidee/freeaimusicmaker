@@ -3,6 +3,7 @@ import "@fontsource-variable/instrument-sans";
 import { inspectWebGpuSupport } from "@zeon.net/ace-step-webgpu";
 import { deleteSong, listSongs, saveSong, titleFor, type SavedSong } from "./history";
 import { CACHE_NAME } from "./cache";
+import { nextExample } from "./examples";
 import { MODELS, formatGb, type ModelId } from "./models";
 import type { FromWorker, SongSettings, ToWorker } from "./protocol";
 
@@ -42,23 +43,7 @@ const LANGUAGES: [string, string][] = [
 ];
 const NOTES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 
-const EXAMPLES = [
-  {
-    style: "Upbeat indie pop, bright jangly guitars, punchy drums, warm female vocals, summer road-trip feel",
-    lyrics:
-      "[Verse]\nWindows down on the coastal road\nRadio static and a map we never told\nYou point at the gulls like they know our name\nEvery mile marker looks the same\n\n[Chorus]\nWe're running on sunlight\nNothing to prove tonight\nHold on to the wheel, hold on to me\nWe're running on sunlight\n\n[Verse]\nGas station coffee and a borrowed song\nSinging it wrong but we sing along\n\n[Chorus]\nWe're running on sunlight\nNothing to prove tonight\nHold on to the wheel, hold on to me\nWe're running on sunlight",
-  },
-  {
-    style: "Moody R&B, slow 72 BPM groove, Rhodes piano, deep sub bass, smooth male vocals",
-    lyrics:
-      "[Verse]\nCity's asleep but my phone is awake\nTyping your name and I hit delete\nSome things are easy, some things are late\nSome things we only say on repeat\n\n[Chorus]\nCall me back after midnight\nWhen the streetlights hum low\nCall me back after midnight\nThere's a thing you should know\n\n[Bridge]\nMaybe I'm wrong, maybe I'm right\nMaybe it's only the hour",
-  },
-  {
-    style: "High-energy pop punk, fast distorted guitars, driving drums, shouted gang vocals in the chorus",
-    lyrics:
-      "[Verse]\nMonday morning and the alarm won't quit\nBoss wants a meeting and I'm over it\nPacked my bag with a toothbrush and a dream\nNothing is ever quite as bad as it seems\n\n[Chorus]\nHey hey, we're not going back\nBurn the to-do list, pick up the slack\nHey hey, we're out of the door\nWe don't work Mondays anymore",
-  },
-];
+
 
 // ---------- form setup ----------
 
@@ -188,9 +173,8 @@ for (const chip of chips) {
 }
 styleEl.addEventListener("input", syncChips);
 
-let exampleIndex = Math.floor(Math.random() * EXAMPLES.length);
 $<HTMLButtonElement>("surprise").addEventListener("click", () => {
-  const example = EXAMPLES[exampleIndex++ % EXAMPLES.length]!;
+  const example = nextExample();
   styleEl.value = example.style;
   lyricsEl.value = example.lyrics;
   autoInstrumental();
