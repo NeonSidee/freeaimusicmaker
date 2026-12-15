@@ -231,14 +231,27 @@ async function checkGpu() {
 
 // Says what is saved on this device and offers to delete it. Shown whenever
 // there is something saved, including a setup that was interrupted.
+/** Bytes of model files saved in this browser, summed from the saved pieces. */
+async function savedModelBytes(): Promise<number> {
+  if (!(await caches.has(CACHE_NAME))) return 0;
+  let total = 0;
+  for (const request of await (await caches.open(CACHE_NAME)).keys()) {
+    const range = /@(\d+)-(\d+)$/.exec(decodeURIComponent(request.url));
+    if (range) total += Number(range[2]) - Number(range[1]);
+  }
+  return total;
+}
+
+let deleting = false;
 async function updateStorage() {
+  if (deleting) return;
   try {
-    const { usage } = await navigator.storage.estimate();
-    const saved = (usage ?? 0) > 20 * 1024 * 1024;
+    const bytes = await savedModelBytes();
+    const saved = bytes > 20e6;
     storageLineEl.hidden = !saved;
     if (!saved) return;
     const ready = Object.values(setupDone).some(Boolean);
-    storageSizeEl.textContent = `${formatGb(usage!)} saved`;
+    storageSizeEl.textContent = `${formatGb(bytes)} saved`;
     storageTextEl.textContent = ready
       ? "The music AI is saved on this computer, so songs start quickly. Delete it to free the space; it downloads again next time."
       : "Part of the music AI is saved on this computer. Setup carries on from there. Delete it to free the space.";
@@ -263,8 +276,12 @@ function getWorker(): Worker {
 }
 const send = (message: ToWorker) => getWorker().postMessage(message);
 
-$<HTMLButtonElement>("clear-cache").addEventListener("click", () => {
-  if (activeJob) return;
+const clearBtn = $<HTMLButtonElement>("clear-cache");
+clearBtn.addEventListener("click", () => {
+  if (activeJob || deleting) return;
+  deleting = true;
+  clearBtn.disabled = true;
+  storageSizeEl.textContent = "Deleting…";
   for (const model of Object.keys(MODELS)) localStorage.removeItem(readyKey(model as ModelId));
   send({ type: "clearCache" });
 });
@@ -377,10 +394,12 @@ function runNext() {
 
 function onWorkerMessage(message: FromWorker) {
   if (message.type === "cacheCleared") {
-    void checkSetup();
-    // The browser's own tally lags a few seconds behind a delete
-    storageLineEl.hidden = true;
-    window.setTimeout(() => void updateStorage(), 6000);
+    storageSizeEl.textContent = "Deleted";
+    window.setTimeout(() => {
+      deleting = false;
+      clearBtn.disabled = false;
+      void checkSetup();
+    }, 1500);
     return;
   }
   if (message.type === "deviceLost") return; // only sent while idle; the next song starts clean

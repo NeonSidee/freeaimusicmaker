@@ -450,7 +450,14 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
       currentJob?.controller.abort();
       break;
     case "clearCache":
-      void cacheStorage.clear().then(() => post({ type: "cacheCleared" }));
+      // Let go of the loaded model too, so the space and graphics memory both come back
+      void stopWarming()
+        .then(() => {
+          if (!currentJob) resetGpu();
+          return cacheStorage.clear();
+        })
+        .catch((error: unknown) => console.warn("Delete failed", error))
+        .then(() => post({ type: "cacheCleared" }));
       break;
     case "release":
       // Only ever between songs: frees all graphics memory this tab holds.
