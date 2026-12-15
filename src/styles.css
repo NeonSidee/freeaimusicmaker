@@ -1289,3 +1289,57 @@ input[type="range"]::-moz-range-thumb {
   opacity: 1;
   visibility: visible;
 }
+
+/* Song actions as compact icon buttons */
+.song .actions {
+  gap: 8px;
+}
+.song .actions .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  color: var(--link);
+  font: 600 12.5px/1 var(--ui);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.song .actions .icon-btn:not(.has-badge) {
+  padding: 0;
+  width: 34px;
+}
+.song .actions .icon-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.song .actions .icon-btn:hover {
+  text-decoration: none;
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.song .actions .icon-btn:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+.song .actions .icon-btn.delete {
+  margin-left: auto;
+  color: var(--muted);
+}
+.song .actions .icon-btn.delete:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: transparent;
+}

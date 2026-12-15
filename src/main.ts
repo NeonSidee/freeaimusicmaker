@@ -320,24 +320,6 @@ function readSettings(): SongSettings {
   };
 }
 
-function writeSettings(s: SongSettings) {
-  styleEl.value = s.style;
-  lyricsEl.value = s.lyrics;
-  instrumentalEl.checked = s.instrumental;
-  const length = form.querySelector<HTMLInputElement>(`input[name="length"][value="${s.durationSeconds}"]`);
-  if (length) length.checked = true;
-  languageEl.value = s.language;
-  bpmEl.value = s.bpm ? String(s.bpm) : "";
-  keyEl.value = s.keyscale ?? "";
-  speedEl.value = s.fast ? "fast" : "best";
-  seedEl.value = "";
-  const model = form.querySelector<HTMLInputElement>(`input[name="model"][value="${s.model}"]`);
-  if (model) model.checked = true;
-  syncInstrumental();
-  syncChips();
-  updateFirstRunNote();
-}
-
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]! % 2_147_483_647;
 
 form.addEventListener("submit", (event) => {
@@ -803,34 +785,42 @@ function buildSong(song: SavedSong): SongNode {
   const actions = document.createElement("div");
   actions.className = "actions";
   const name = `${slug(song.title)}-${song.seed}`;
-  const mp3Button = actionButton("Download MP3", () => {
+  const mp3Button = iconButton(DOWNLOAD_ICON, "MP3", "Download MP3", () => {
     if (mp3Button.disabled) return;
     mp3Button.disabled = true;
-    mp3Button.textContent = "Getting your MP3 ready…";
     makeMp3(song)
       .then((mp3) => saveFile(mp3, `${name}.mp3`))
       .catch(() => showError("The MP3 couldn't be made. The WAV download still works."))
       .finally(() => {
         mp3Button.disabled = false;
-        mp3Button.textContent = "Download MP3";
       });
   });
-  actions.append(
-    mp3Button,
-    downloadLink("WAV", wavUrl, `${name}.wav`),
-    actionButton("Make another version", () =>
-      startJobs([{ id: crypto.randomUUID(), settings: song.settings, seed: randomSeed(), versionLabel: "" }]),
-    ),
-    actionButton("Edit and try again", () => {
-      writeSettings(song.settings);
-      form.scrollIntoView({ behavior: "smooth", block: "start" });
-      lyricsEl.focus({ preventScroll: true });
-    }),
-    actionButton("Delete", () => void deleteSong(song.id).then(() => renderSongs()), "delete"),
+  const wavButton = iconButton(DOWNLOAD_ICON, "WAV", "Download WAV (best quality)", () => saveFile(song.wav, `${name}.wav`));
+  const againButton = iconButton(AGAIN_ICON, "", "Make another version", () =>
+    startJobs([{ id: crypto.randomUUID(), settings: song.settings, seed: randomSeed(), versionLabel: "" }]),
   );
+  const deleteButton = iconButton(TRASH_ICON, "", "Delete", () => void deleteSong(song.id).then(() => renderSongs()));
+  deleteButton.classList.add("delete");
+  actions.append(mp3Button, wavButton, againButton, deleteButton);
 
   li.append(info, player, actions);
   return { li, audio, urls: [wavUrl] };
+}
+
+const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>';
+const AGAIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"/></svg>';
+const TRASH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>';
+
+/** A round icon button; `badge` is a short label shown next to the icon (e.g. MP3). */
+function iconButton(icon: string, badge: string, label: string, onClick: () => void) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = badge ? "icon-btn has-badge" : "icon-btn";
+  button.innerHTML = icon + (badge ? `<span>${badge}</span>` : "");
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", onClick);
+  return button;
 }
 
 // Songs already on the page are left alone, so a song that is playing keeps
@@ -930,22 +920,6 @@ function createPlayer(src: string, duration: number, title: string): { wrap: HTM
 
   wrap.append(button, seek, time);
   return { wrap, audio };
-}
-
-function downloadLink(text: string, href: string, filename: string) {
-  const a = document.createElement("a");
-  a.textContent = text;
-  a.href = href;
-  a.download = filename;
-  return a;
-}
-function actionButton(text: string, onClick: () => void, className = "") {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = text;
-  if (className) button.className = className;
-  button.addEventListener("click", onClick);
-  return button;
 }
 
 // Light / dark switch, remembered in this browser
