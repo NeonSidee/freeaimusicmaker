@@ -998,12 +998,18 @@ function setVolume(next: number, nextMuted: boolean) {
   for (const listener of volumeListeners) listener();
 }
 
-const SPEAKER = (level: number) =>
-  `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>${
+// Waves grow with the volume: none when muted (a cross), then one, two or three
+const SPEAKER = (level: number) => {
+  const waves =
     level === 0
-      ? '<path d="M16 9.5l5 5M21 9.5l-5 5"/>'
-      : `<path d="M15.5 9a4 4 0 0 1 0 6"/>${level > 0.5 ? '<path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/>' : ""}`
-  }</svg>`;
+      ? '<path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>'
+      : [
+          '<path d="M14.5 10a3 3 0 0 1 0 4"/>',
+          level > 0.33 ? '<path d="M17 7.8a6 6 0 0 1 0 8.4"/>' : "",
+          level > 0.66 ? '<path d="M19.5 5.5a9.2 9.2 0 0 1 0 13"/>' : "",
+        ].join("");
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5h3.5L11 5.5v13l-4.5-4H3z"/>${waves}</svg>`;
+};
 
 /** A speaker button; hovering (or focusing) it shows an upright slider above. */
 function volumeControl(audio: HTMLAudioElement): HTMLElement {

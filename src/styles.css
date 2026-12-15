@@ -1552,16 +1552,32 @@ input[type="range"]::-moz-range-thumb {
   z-index: -1;
 }
 .volume-pop {
-  width: 40px;
-  height: 138px;
+  width: 34px;
+  height: 100px;
 }
-/* turned upright: rotated about its top-left corner, it spans 10-120px of the box */
+/* turned upright: rotated about its top-left corner, it spans 10-82px of the box */
 .volume-pop input[type="range"] {
-  width: 110px;
+  width: 72px;
   margin: 0;
   position: absolute;
-  left: 10px;
-  top: 120px;
+  left: 7px;
+  top: 82px;
   transform: rotate(-90deg);
   transform-origin: 0 0;
+}
+
+/* A faint resting background on the song's icon buttons, so they read as buttons */
+.song .actions .song-btn,
+.volume-btn {
+  background: color-mix(in srgb, var(--brand-soft) 45%, transparent);
+}
+.song .actions .song-btn:hover,
+.volume-btn:hover {
+  background: var(--brand-soft);
+}
+.song .actions .song-btn.delete {
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+}
+.song .actions .song-btn.delete:hover {
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
 }
