@@ -1493,22 +1493,47 @@ input[type="range"]::-moz-range-thumb {
   display: none;
 }
 
-/* Volume: a speaker button with an upright slider that appears on hover */
+/* Volume: a speaker button whose bubble grows upward into a slider on hover.
+   Plain height/opacity transitions, so it animates the same in every browser. */
 .volume {
   position: relative;
   display: grid;
   place-items: center;
+  width: 34px;
+  height: 34px;
+}
+.volume::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 34px;
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--brand-soft) 85%, transparent);
+  border: 1px solid transparent;
+  transition: height 220ms cubic-bezier(0.3, 0.9, 0.35, 1.15), background 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+  z-index: 4;
+}
+.volume:hover::before,
+.volume:focus-within::before {
+  height: 132px;
+  background: var(--field);
+  border-color: var(--line-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 .volume-btn {
+  position: relative;
+  z-index: 5;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: none;
-  color: var(--muted);
+  color: var(--link);
   cursor: pointer;
 }
 .volume-btn svg {
@@ -1520,63 +1545,51 @@ input[type="range"]::-moz-range-thumb {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.volume-btn:hover {
-  color: var(--link);
-}
 .volume-pop {
   position: absolute;
-  bottom: 100%;
-  left: 50%;
-  /* the bottom padding bridges the gap, so the pointer can travel up to it */
-  padding: 0 0 8px;
-  transform: translateX(-50%);
+  bottom: 34px;
+  left: 0;
+  width: 34px;
+  height: 92px;
+  z-index: 5;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 120ms ease, visibility 120ms;
-  z-index: 5;
+  transform: translateY(10px);
+  transition: opacity 140ms ease, transform 200ms ease, visibility 0s linear 200ms;
 }
 .volume:hover .volume-pop,
 .volume:focus-within .volume-pop {
   opacity: 1;
   visibility: visible;
+  transform: none;
+  transition: opacity 160ms ease 80ms, transform 220ms ease 40ms, visibility 0s;
 }
-
-.volume-pop::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 8px;
-  background: var(--field);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-  z-index: -1;
-}
-.volume-pop {
-  width: 34px;
-  height: 100px;
-}
-/* turned upright: rotated about its top-left corner, it spans 10-82px of the box */
+/* turned upright: rotated about its top-left corner, it spans 12-84px of the box */
 .volume-pop input[type="range"] {
   width: 72px;
   margin: 0;
   position: absolute;
   left: 7px;
-  top: 82px;
+  top: 84px;
   transform: rotate(-90deg);
   transform-origin: 0 0;
 }
+@media (prefers-reduced-motion: reduce) {
+  .volume::before,
+  .volume-pop {
+    transition: none !important;
+  }
+}
 
 /* A faint resting background on the song's icon buttons, so they read as buttons */
-.song .actions .song-btn,
-.volume-btn {
-  background: color-mix(in srgb, var(--brand-soft) 45%, transparent);
+.song .actions .song-btn {
+  background: color-mix(in srgb, var(--brand-soft) 85%, transparent);
 }
-.song .actions .song-btn:hover,
-.volume-btn:hover {
-  background: var(--brand-soft);
+.song .actions .song-btn:hover {
+  background: var(--brand-soft-hover, var(--brand-soft));
 }
 .song .actions .song-btn.delete {
-  background: color-mix(in srgb, var(--danger) 7%, transparent);
+  background: color-mix(in srgb, var(--danger) 11%, transparent);
 }
 .song .actions .song-btn.delete:hover {
   background: color-mix(in srgb, var(--danger) 15%, transparent);
