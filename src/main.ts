@@ -260,6 +260,8 @@ let activeJob: Job | undefined;
 let queue: Omit<Job, "started">[] = [];
 let timer: number | undefined;
 let downloadedBytes = 0;
+let savedBefore = 0;
+let samplingSteps = 8;
 
 function readSettings(): SongSettings {
   const bpm = Number.parseInt(bpmEl.value, 10);
@@ -331,6 +333,13 @@ function runNext() {
   }
   activeJob = { ...next, started: performance.now() };
   downloadedBytes = 0;
+  savedBefore = 0;
+  samplingSteps = next.settings.fast ? 4 : 8;
+  // Count what an earlier, interrupted setup already saved, so the bar resumes
+  void navigator.storage?.estimate?.().then(({ usage }) => {
+    savedBefore = (usage ?? 0) > 50e6 ? usage! : 0;
+    renderDownload();
+  });
   renderDownload();
   setBusy(true);
   firstRunEl.hidden = true;
@@ -429,6 +438,22 @@ const STAGES: Record<string, { label: string; from: number; to: number }> = {
 };
 
 function renderProgress(stage: string, completed: number, total: number) {
+  if (stage === "sampling" && total > 0) samplingSteps = total;
+  // The engine reports each composing step layer by layer ("dit.step.3")
+  const step = /^dit\.step\.(\d+)/.exec(stage);
+  if (step) {
+    const done = Number(step[1]) - 1 + (total > 0 ? Math.min(1, completed / total) : 0);
+    const steps = Math.max(samplingSteps, Number(step[1]));
+    stage = "sampling";
+    completed = done;
+    total = steps;
+    const sampling = STAGES.sampling!;
+    const prefix = activeJob?.versionLabel ? `${activeJob.versionLabel}: ` : "";
+    stageEl.textContent = `${prefix}${sampling.label} (step ${step[1]} of ${steps})`;
+    meterEl.style.width = `${(sampling.from + (sampling.to - sampling.from) * Math.min(1, done / steps)) * 100}%`;
+    return;
+  }
+  if (!STAGES[stage]) return; // internal stage names never reach the page
   const known = STAGES[stage];
   const fraction = total > 0 ? Math.min(1, completed / total) : 0;
   const overall = known ? known.from + (known.to - known.from) * fraction : 0;
@@ -447,10 +472,11 @@ function renderDownload() {
     return;
   }
   const approx = MODELS[activeJob.settings.model].approxBytes;
-  const percent = Math.min(99, Math.floor((downloadedBytes / approx) * 100));
+  const have = Math.min(approx, savedBefore + downloadedBytes);
+  const percent = Math.min(99, Math.floor((have / approx) * 100));
   setupEl.hidden = false;
   setupFill.style.width = `${percent}%`;
-  downloadEl.textContent = `One-time setup: ${percent}% (${formatGb(downloadedBytes)} of about ${formatGb(approx)}). Keep this tab open.`;
+  downloadEl.textContent = `One-time setup: ${percent}% (${formatGb(have)} of about ${formatGb(approx)}). Keep this tab open.`;
 }
 
 function renderTime() {

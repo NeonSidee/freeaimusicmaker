@@ -16,7 +16,7 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     id: "standard",
     name: "Standard",
     detail: "Fast, and works on most gaming laptops and newer Macs.",
-    approxBytes: 6.0e9,
+    approxBytes: 5.2e9,
   },
   hq: {
     id: "hq",
