@@ -836,6 +836,7 @@ async function renderSongs(freshId?: string) {
   const songs = await listSongs();
   songsEmpty.hidden = true;
   songsSection.hidden = songs.length === 0;
+  $<HTMLSpanElement>("songs-count").textContent = `${songs.length} ${songs.length === 1 ? "song" : "songs"}, saved in this browser`;
 
   const keep = new Set(songs.map((song) => song.id));
   for (const [id, node] of songNodes) {

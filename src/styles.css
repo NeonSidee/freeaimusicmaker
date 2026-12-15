@@ -1426,3 +1426,39 @@ input[type="range"]::-moz-range-thumb {
   background: color-mix(in srgb, var(--card) 70%, var(--bg));
   padding: 6px 12px;
 }
+
+/* "Your songs" is its own panel, matching the maker card above it */
+.songs {
+  margin-top: 24px;
+  padding: 20px;
+  background: color-mix(in srgb, var(--card) 55%, var(--bg));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.songs-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 4px 14px;
+}
+.songs .songs-head h2 {
+  font-size: 22px;
+  margin: 0;
+}
+.songs-count {
+  font-size: 13px;
+  color: var(--faint);
+}
+.songs .song {
+  background: var(--field);
+}
+@media (max-width: 640px) {
+  .songs {
+    padding: 14px;
+  }
+  .songs-head {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
