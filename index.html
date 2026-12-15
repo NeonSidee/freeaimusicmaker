@@ -338,15 +338,19 @@
               <legend>Quality</legend>
               <div class="model-options" id="model-options"></div>
             </fieldset>
+            <div class="storage" id="storage-line" hidden>
+              <span class="storage-icon" tabindex="0" aria-describedby="storage-text">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3v10c0 1.7-3.6 3-8 3s-8-1.3-8-3z"/><path d="M4 7c0 1.7 3.6 3 8 3s8-1.3 8-3M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>
+                <span class="storage-tip" role="tooltip" id="storage-text"></span>
+              </span>
+              <span class="storage-size" id="storage-size"></span>
+              <button type="button" class="link-btn" id="clear-cache">Delete</button>
+            </div>
           </div>
         </details>
 
         <button type="submit" class="make" id="make"><span class="step-num on-brand" aria-hidden="true">3</span>Make my song</button>
         <p class="first-run small" id="first-run" hidden></p>
-        <p class="first-run small" id="storage-line" hidden>
-          <span id="storage-text"></span>
-          <button type="button" class="link-btn" id="clear-cache">Delete it</button>
-        </p>
 
         <div class="progress" id="progress" hidden aria-live="polite">
           <div class="progress-row">

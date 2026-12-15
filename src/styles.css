@@ -1239,6 +1239,53 @@ input[type="range"]::-moz-range-thumb {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-#storage-line {
-  margin-top: -6px;
+/* Saved-AI storage: a quiet line at the bottom of More options */
+.storage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--faint);
+}
+.storage .link-btn {
+  font-size: 13px;
+  color: var(--muted);
+}
+.storage-icon {
+  position: relative;
+  display: inline-flex;
+  color: var(--faint);
+  cursor: help;
+  border-radius: 4px;
+}
+.storage-icon svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.storage-tip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: -8px;
+  width: max-content;
+  max-width: 260px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 12.5px;
+  line-height: 1.45;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease;
+  pointer-events: none;
+  z-index: 5;
+}
+.storage-icon:hover .storage-tip,
+.storage-icon:focus-visible .storage-tip {
+  opacity: 1;
+  visibility: visible;
 }

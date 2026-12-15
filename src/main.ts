@@ -34,6 +34,7 @@ const songList = $<HTMLOListElement>("song-list");
 const songsEmpty = $<HTMLParagraphElement>("songs-empty");
 const songsSection = $<HTMLElement>("songs-section");
 const storageTextEl = $<HTMLSpanElement>("storage-text");
+const storageSizeEl = $<HTMLSpanElement>("storage-size");
 const errorDetailsEl = $<HTMLDetailsElement>("error-details");
 const errorDetailsText = $<HTMLParagraphElement>("error-details-text");
 const storageLineEl = $<HTMLParagraphElement>("storage-line");
@@ -233,13 +234,14 @@ async function checkGpu() {
 async function updateStorage() {
   try {
     const { usage } = await navigator.storage.estimate();
-    const saved = (usage ?? 0) > 20 * 1024 * 1024 && !activeJob;
+    const saved = (usage ?? 0) > 20 * 1024 * 1024;
     storageLineEl.hidden = !saved;
     if (!saved) return;
     const ready = Object.values(setupDone).some(Boolean);
+    storageSizeEl.textContent = `${formatGb(usage!)} saved`;
     storageTextEl.textContent = ready
-      ? `The music AI is saved on this computer (${formatGb(usage!)}), so songs start quickly.`
-      : `Part of the music AI is saved on this computer (${formatGb(usage!)}). Setup carries on from there.`;
+      ? "The music AI is saved on this computer, so songs start quickly. Delete it to free the space; it downloads again next time."
+      : "Part of the music AI is saved on this computer. Setup carries on from there. Delete it to free the space.";
   } catch {
     storageLineEl.hidden = true;
   }
