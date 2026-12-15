@@ -804,7 +804,11 @@ function buildSong(song: SavedSong): SongNode {
   againButton.classList.add("push-right");
   actions.append(mp3Button, wavButton, againButton, deleteButton);
 
-  li.append(info, player, actions);
+  info.className = "song-info";
+  const body = document.createElement("div");
+  body.className = "song-body";
+  body.append(info, player);
+  li.append(body, actions);
   return { li, audio, urls: [wavUrl] };
 }
 
@@ -921,34 +925,33 @@ function createPlayer(src: string, duration: number, title: string): { wrap: HTM
     paint();
   });
 
-  wrap.append(button, seek, time);
-
-  // Skip back and forward, lined up under the seek bar
-  const skips = document.createElement("div");
-  skips.className = "skips";
   const skip = (seconds: number) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "seek-skip";
-    b.textContent = `${seconds < 0 ? "−" : "+"}${Math.abs(seconds)}s`;
-    b.setAttribute("aria-label", `${seconds < 0 ? "Back" : "Forward"} ${Math.abs(seconds)} seconds`);
+    const back = seconds < 0;
+    b.innerHTML =
+      `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="${back ? "M8 9a10 10 0 1 1-2.5 9" : "M24 9a10 10 0 1 0 2.5 9"}"/><path d="${back ? "M8 4v5h5" : "M24 4v5h-5"}"/></svg>` +
+      `<span>${Math.abs(seconds)}</span>`;
+    const label = `${back ? "Back" : "Forward"} ${Math.abs(seconds)} seconds`;
+    b.title = label;
+    b.setAttribute("aria-label", label);
     b.addEventListener("click", () => {
       audio.currentTime = Math.min(Math.max(0, audio.currentTime + seconds), Math.max(0, total() - 0.05));
       paint();
     });
     return b;
   };
-  const back = document.createElement("div");
-  back.className = "skip-group";
-  back.append(skip(-15), skip(-10), skip(-5));
-  const forward = document.createElement("div");
-  forward.className = "skip-group";
-  forward.append(skip(5), skip(10), skip(15));
-  skips.append(back, forward);
+
+  // Controls in the middle, like a music app: skips either side of play
+  const transport = document.createElement("div");
+  transport.className = "transport";
+  transport.append(skip(-15), skip(-10), skip(-5), button, skip(5), skip(10), skip(15));
+  wrap.append(seek, time);
 
   const outer = document.createElement("div");
   outer.className = "player-wrap";
-  outer.append(wrap, skips);
+  outer.append(transport, wrap);
   return { wrap: outer, audio };
 }
 

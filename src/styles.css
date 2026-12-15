@@ -1350,41 +1350,79 @@ input[type="range"]::-moz-range-thumb {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
-/* Skip buttons under the seek bar */
+/* Song card: centred title and controls, tinted footer for files and actions */
+.song {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.song-body {
+  padding: 18px 18px 14px;
+  display: grid;
+  gap: 12px;
+}
+.song-info {
+  text-align: center;
+}
 .player-wrap {
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
-.skips {
+.transport {
   display: flex;
-  justify-content: space-between;
-  /* start under the seek bar, end under it too */
-  margin-left: 52px;
-  margin-right: 0;
-}
-.skip-group {
-  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 4px;
 }
+.transport .play {
+  width: 48px;
+  height: 48px;
+  margin: 0 12px;
+}
+.transport .play svg {
+  width: 20px;
+  height: 20px;
+}
+.player {
+  grid-template-columns: 1fr auto;
+}
 .seek-skip {
-  font: 600 12px/1 var(--ui);
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
   background: none;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 5px 9px;
+  color: var(--muted);
   cursor: pointer;
-  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+  transition: color 120ms ease, background 120ms ease;
+}
+.seek-skip svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.seek-skip span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -38%);
+  font: 700 9.5px/1 var(--ui);
+  color: var(--ink);
 }
 .seek-skip:hover {
   color: var(--link);
-  border-color: var(--brand);
   background: var(--brand-soft);
 }
-
-/* A dotted rule between the player and the song's actions */
 .song .actions {
-  border-top: 1.5px dashed var(--line-strong);
-  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--card) 70%, var(--bg));
+  padding: 6px 12px;
 }
