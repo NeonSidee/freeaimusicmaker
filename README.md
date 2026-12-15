@@ -13,6 +13,10 @@ npm run dev
 
 Open http://localhost:5173 in Chrome or Edge. The first song downloads about 6 GB of model files (once).
 
+## Deploys
+
+Pushing to `main` on GitHub (NeonSidee/freeaimusicmaker) deploys automatically: Cloudflare Pages project `freeaimusicmaker-site` builds `npm run build` and serves `dist`.
+
 ## Put it online for free (Cloudflare Pages)
 
 Cloudflare Pages serves static sites free with unlimited bandwidth, which is all this site needs.
