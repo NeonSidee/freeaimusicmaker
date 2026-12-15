@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@webgpu/types": "^0.1.74",
+    "patch-package": "^8.0.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
   }

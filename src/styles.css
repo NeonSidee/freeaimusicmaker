@@ -1212,3 +1212,8 @@ input[type="range"]::-moz-range-thumb {
 :root[data-theme="dark"] .theme-btn .moon {
   display: none;
 }
+
+/* The main meter is animated frame by frame from real progress */
+#meter {
+  transition: none;
+}

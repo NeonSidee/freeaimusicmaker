@@ -261,6 +261,7 @@ let queue: Omit<Job, "started">[] = [];
 let timer: number | undefined;
 let downloadedBytes = 0;
 let savedBefore = 0;
+let setupFinished = false;
 let samplingSteps = 8;
 
 function readSettings(): SongSettings {
@@ -334,6 +335,7 @@ function runNext() {
   activeJob = { ...next, started: performance.now() };
   downloadedBytes = 0;
   savedBefore = 0;
+  setupFinished = false;
   speedSamples = [];
   rateEl.textContent = "";
   samplingSteps = next.settings.fast ? 4 : 8;
@@ -345,6 +347,7 @@ function runNext() {
   renderDownload();
   setBusy(true);
   firstRunEl.hidden = true;
+  resetMeter();
   renderProgress("starting", 0, 1);
   send({ type: "generate", jobId: next.id, settings: next.settings, seed: next.seed });
 }
@@ -431,39 +434,90 @@ function setBusy(busy: boolean) {
   }
 }
 
-// The meter fills by stage: conditioning, then composing, then rendering.
+// The meter moves 1:1 with real work: each stage reports its own units
+// (layers of each composing step, slices of audio while rendering), and
+// between reports it creeps forward at the pace the previous units took.
 const STAGES: Record<string, { label: string; from: number; to: number }> = {
-  starting: { label: "Getting ready", from: 0, to: 0.03 },
-  conditioning: { label: "Reading your lyrics and sound", from: 0.03, to: 0.15 },
-  sampling: { label: "Composing", from: 0.15, to: 0.85 },
-  vae: { label: "Rendering the audio", from: 0.85, to: 0.97 },
-  "encoding mp3": { label: "Saving the MP3", from: 0.97, to: 1 },
+  starting: { label: "Getting ready", from: 0, to: 0.02 },
+  conditioning: { label: "Reading your lyrics and sound", from: 0.02, to: 0.1 },
+  sampling: { label: "Composing", from: 0.1, to: 0.72 },
+  vae: { label: "Rendering the audio", from: 0.72, to: 0.99 },
+  "encoding mp3": { label: "Saving the MP3", from: 0.99, to: 1 },
 };
 
+const meter = {
+  shown: 0, // what the bar shows (never goes backwards)
+  at: 0, // where the last report put us
+  next: 0, // where the next report will put us
+  reportedAt: 0,
+  unitMs: 0, // how long one unit of the current stage takes
+  key: "",
+  units: 0,
+  frame: 0,
+};
+
+function resetMeter() {
+  Object.assign(meter, { shown: 0, at: 0, next: 0, reportedAt: performance.now(), unitMs: 0, key: "", units: 0 });
+  meterEl.style.width = "1%";
+}
+
+function tickMeter() {
+  meter.frame = 0;
+  if (!activeJob) return;
+  const elapsed = performance.now() - meter.reportedAt;
+  // Without a measured pace yet, stay put rather than guess
+  const pace = meter.unitMs > 0 ? Math.min(0.92, elapsed / meter.unitMs) : 0;
+  const target = meter.at + (meter.next - meter.at) * pace;
+  if (target > meter.shown) meter.shown = target;
+  meterEl.style.width = `${Math.max(1, meter.shown * 100)}%`;
+  meter.frame = requestAnimationFrame(tickMeter);
+}
+
+function report(key: string, from: number, to: number, units: number, total: number) {
+  const now = performance.now();
+  const span = (to - from) / Math.max(1, total);
+  // Learn the pace from consecutive reports of the same stage
+  if (key === meter.key && units > meter.units) {
+    const perUnit = (now - meter.reportedAt) / (units - meter.units);
+    meter.unitMs = meter.unitMs > 0 ? meter.unitMs * 0.6 + perUnit * 0.4 : perUnit;
+  } else if (key !== meter.key) {
+    meter.unitMs = 0;
+  }
+  meter.key = key;
+  meter.units = units;
+  meter.reportedAt = now;
+  meter.at = from + span * Math.min(units, total);
+  meter.next = Math.min(to, meter.at + span);
+  if (meter.at > meter.shown) meter.shown = meter.at;
+  if (!meter.frame) meter.frame = requestAnimationFrame(tickMeter);
+}
+
 function renderProgress(stage: string, completed: number, total: number) {
-  if (stage === "sampling" && total > 0) samplingSteps = total;
+  const prefix = activeJob?.versionLabel ? `${activeJob.versionLabel}: ` : "";
+  if (stage === "sampling" && total > 0) {
+    samplingSteps = total;
+    return; // step ends are covered by the per-layer reports
+  }
   // The engine reports each composing step layer by layer ("dit.step.3")
   const step = /^dit\.step\.(\d+)/.exec(stage);
   if (step) {
-    const done = Number(step[1]) - 1 + (total > 0 ? Math.min(1, completed / total) : 0);
-    const steps = Math.max(samplingSteps, Number(step[1]));
-    stage = "sampling";
-    completed = done;
-    total = steps;
+    const stepNo = Number(step[1]);
+    const steps = Math.max(samplingSteps, stepNo);
+    const layers = Math.max(1, total);
     const sampling = STAGES.sampling!;
-    const prefix = activeJob?.versionLabel ? `${activeJob.versionLabel}: ` : "";
-    stageEl.textContent = `${prefix}${sampling.label} (step ${step[1]} of ${steps})`;
-    meterEl.style.width = `${(sampling.from + (sampling.to - sampling.from) * Math.min(1, done / steps)) * 100}%`;
+    stageEl.textContent = `${prefix}${sampling.label} (step ${stepNo} of ${steps})`;
+    report("sampling", sampling.from, sampling.to, (stepNo - 1) * layers + completed, steps * layers);
     return;
   }
-  if (!STAGES[stage]) return; // internal stage names never reach the page
   const known = STAGES[stage];
-  const fraction = total > 0 ? Math.min(1, completed / total) : 0;
-  const overall = known ? known.from + (known.to - known.from) * fraction : 0;
-  const label = known?.label ?? stage.charAt(0).toUpperCase() + stage.slice(1);
-  const prefix = activeJob?.versionLabel ? `${activeJob.versionLabel}: ` : "";
-  stageEl.textContent = `${prefix}${label}${stage === "sampling" && total > 1 ? ` (step ${completed} of ${total})` : ""}`;
-  meterEl.style.width = `${Math.max(2, overall * 100)}%`;
+  if (!known) return; // internal stage names never reach the page
+  stageEl.textContent = `${prefix}${known.label}`;
+  report(stage, known.from, known.to, completed, Math.max(1, total));
+  // Audio slices only start once every download is done
+  if (stage === "vae" && total > 1 && completed >= 1) {
+    setupFinished = true;
+    setupEl.hidden = true;
+  }
 }
 
 // First-time setup gets its own bar so people can see the big download moving.
@@ -483,7 +537,7 @@ function renderSpeed() {
   rateEl.textContent = mbps >= 0.1 ? `${mbps >= 10 ? Math.round(mbps) : mbps.toFixed(1)} MB/s` : "";
 }
 function renderDownload() {
-  if (!activeJob || downloadedBytes < 5e6) {
+  if (!activeJob || setupFinished || downloadedBytes < 5e6) {
     setupEl.hidden = true;
     return;
   }
