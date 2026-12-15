@@ -1462,3 +1462,19 @@ input[type="range"]::-moz-range-thumb {
     gap: 2px;
   }
 }
+
+.show-more {
+  display: block;
+  margin: 12px auto 0;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--field);
+  color: var(--link);
+  font: 600 14px/1 var(--ui);
+  cursor: pointer;
+}
+.show-more:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}

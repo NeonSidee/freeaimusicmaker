@@ -832,8 +832,21 @@ function iconButton(icon: string, badge: string, label: string, onClick: () => v
 
 // Songs already on the page are left alone, so a song that is playing keeps
 // playing when a new one arrives.
+// Three songs at first; "Show more" reveals five at a time.
+const FIRST_SONGS = 3;
+const MORE_SONGS = 5;
+let visibleSongs = FIRST_SONGS;
+const showMoreBtn = $<HTMLButtonElement>("show-more");
+showMoreBtn.addEventListener("click", () => {
+  visibleSongs += MORE_SONGS;
+  void renderSongs();
+});
+
 async function renderSongs(freshId?: string) {
   const songs = await listSongs();
+  const hiddenCount = Math.max(0, songs.length - visibleSongs);
+  showMoreBtn.hidden = hiddenCount === 0;
+  showMoreBtn.textContent = `+ Show ${Math.min(MORE_SONGS, hiddenCount)} more`;
   songsEmpty.hidden = true;
   songsSection.hidden = songs.length === 0;
   $<HTMLSpanElement>("songs-count").textContent = `${songs.length} ${songs.length === 1 ? "song" : "songs"}, saved in this browser`;
@@ -849,6 +862,7 @@ async function renderSongs(freshId?: string) {
   }
 
   let previous: Element | null = null;
+  let index = 0;
   for (const song of songs) {
     let node = songNodes.get(song.id);
     if (!node) {
@@ -856,6 +870,8 @@ async function renderSongs(freshId?: string) {
       songNodes.set(song.id, node);
     }
     node.li.className = song.id === freshId ? "song fresh" : "song";
+    node.li.hidden = index >= visibleSongs;
+    index += 1;
     const expected: Element | null = previous ? previous.nextElementSibling : songList.firstElementChild;
     if (expected !== node.li) songList.insertBefore(node.li, expected);
     previous = node.li;
