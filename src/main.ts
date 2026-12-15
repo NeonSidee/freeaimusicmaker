@@ -633,6 +633,24 @@ function actionButton(text: string, onClick: () => void, className = "") {
   return button;
 }
 
+// Light / dark switch, remembered in this browser
+const themeBtn = $<HTMLButtonElement>("theme-btn");
+function applyTheme(theme: "light" | "dark") {
+  document.documentElement.dataset.theme = theme;
+  themeBtn.setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0e0f1d" : "#ffffff");
+}
+applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+themeBtn.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  applyTheme(next);
+  try {
+    localStorage.setItem("theme", next);
+  } catch {
+    /* private mode: the switch still works for this visit */
+  }
+});
+
 void checkGpu();
 void checkSetup();
 void renderSongs();

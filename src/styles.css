@@ -13,6 +13,22 @@
   --brand-soft: #eeedfd;
   --danger: #b42318;
   --ok: #1f9d55;
+  --link: #4b3fe0;
+  --link-hover: #352aa8;
+  --brand-hover: #352aa8;
+  --brand-light: #8d85ef;
+  --brand-disabled: #a9a4ee;
+  --brand-soft-hover: #e2e0fc;
+  --thumb: #d3d6e6;
+  --thumb-hover: #b5b9d3;
+  --line-hover: #b9bed3;
+  --tag-dash: #a49df2;
+  --margin-rule: #f2a9a9;
+  --rule: #e2e5f0;
+  --sheet-ph: #a6abc6;
+  --disabled-bg: #fbfbfd;
+  --track: #e2e4f0;
+  --shadow: rgba(21, 23, 43, 0.12);
 
   --display: "Bricolage Grotesque Variable", system-ui, sans-serif;
   --ui: "Instrument Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -20,8 +36,41 @@
   --radius: 12px;
   --radius-lg: 22px;
   color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e0f1d;
+  --card: #161830;
+  --field: #1c1f3c;
+  --ink: #ecedf7;
+  --muted: #a7abc8;
+  --faint: #9196b8;
+  --line: #2a2e52;
+  --line-strong: #3a3f6d;
+  --line-hover: #50568a;
+  --brand: #6357f0;
+  --brand-deep: #b8b2ff;
+  --brand-soft: #262356;
+  --brand-soft-hover: #302c6b;
+  --brand-hover: #7468ff;
+  --brand-light: #8d85ef;
+  --brand-disabled: #3d3880;
+  --link: #a9a2ff;
+  --link-hover: #cbc6ff;
+  --danger: #ff8a80;
+  --ok: #3ecf7f;
+  --thumb: #34385f;
+  --thumb-hover: #4a4f80;
+  --tag-dash: #6a62c9;
+  --margin-rule: #7a3c4f;
+  --rule: #262a4a;
+  --sheet-ph: #6d7299;
+  --disabled-bg: #181a33;
+  --track: #2c3054;
+  --shadow: rgba(0, 0, 0, 0.45);
   accent-color: var(--brand);
-  scrollbar-color: #c9cce0 transparent;
+  scrollbar-color: var(--thumb) transparent;
 }
 
 *,
@@ -47,7 +96,7 @@ body {
 }
 
 a {
-  color: var(--brand);
+  color: var(--link);
 }
 
 :focus-visible {
@@ -68,13 +117,13 @@ a {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #d3d6e6;
+  background: var(--thumb);
   border-radius: 10px;
   border: 3px solid transparent;
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #b5b9d3;
+  background: var(--thumb-hover);
   background-clip: padding-box;
 }
 
@@ -293,7 +342,7 @@ input::placeholder {
 textarea:hover,
 input[type="number"]:hover,
 select:hover {
-  border-color: #b9bed3;
+  border-color: var(--line-hover);
 }
 textarea:focus-visible,
 input[type="number"]:focus-visible,
@@ -347,7 +396,7 @@ select:focus-visible {
   font: 600 13px/1 var(--ui);
   color: var(--brand-deep);
   background: transparent;
-  border: 1px dashed #a49df2;
+  border: 1px dashed var(--tag-dash);
   border-radius: 6px;
   padding: 6px 8px;
   cursor: pointer;
@@ -369,20 +418,20 @@ select:focus-visible {
   color: var(--ink);
   background-color: var(--field);
   background-image:
-    linear-gradient(90deg, transparent 41px, #f2a9a9 41px, #f2a9a9 43px, transparent 43px),
+    linear-gradient(90deg, transparent 41px, var(--margin-rule) 41px, var(--margin-rule) 43px, transparent 43px),
     repeating-linear-gradient(
       to bottom,
       transparent 0,
       transparent calc(var(--lyric-line) - 1px),
-      #e2e5f0 calc(var(--lyric-line) - 1px),
-      #e2e5f0 var(--lyric-line)
+      var(--rule) calc(var(--lyric-line) - 1px),
+      var(--rule) var(--lyric-line)
     );
   background-attachment: local;
   background-position: 0 4px;
   box-shadow: none;
 }
 .sheet #lyrics::placeholder {
-  color: #a6abc6;
+  color: var(--sheet-ph);
 }
 .sheet #lyrics:focus-visible {
   outline: none;
@@ -529,7 +578,7 @@ select {
 }
 select:disabled {
   color: var(--faint);
-  background-color: #fbfbfd;
+  background-color: var(--disabled-bg);
   cursor: not-allowed;
 }
 @supports (appearance: base-select) {
@@ -559,7 +608,7 @@ select:disabled {
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--field);
-    box-shadow: 0 12px 32px rgba(21, 23, 43, 0.12);
+    box-shadow: 0 12px 32px var(--shadow);
     padding: 4px;
     margin-block: 4px;
     max-height: 320px;
@@ -663,7 +712,7 @@ details > summary::-webkit-details-marker {
   margin: 1px 0 0;
   border: 1.5px solid var(--line-strong);
   border-radius: 50%;
-  background: #fff;
+  background: var(--field);
   cursor: pointer;
 }
 .model-option input:checked {
@@ -679,7 +728,7 @@ details > summary::-webkit-details-marker {
 .link-btn {
   font: inherit;
   font-size: 14px;
-  color: var(--brand);
+  color: var(--link);
   background: none;
   border: 0;
   padding: 0;
@@ -688,7 +737,7 @@ details > summary::-webkit-details-marker {
   cursor: pointer;
 }
 .link-btn:hover {
-  color: var(--brand-deep);
+  color: var(--link-hover);
 }
 
 .small {
@@ -713,10 +762,10 @@ details > summary::-webkit-details-marker {
   transition: background 120ms;
 }
 .make:hover {
-  background: var(--brand-deep);
+  background: var(--brand-hover);
 }
 .make:disabled {
-  background: #a9a4ee;
+  background: var(--brand-disabled);
   cursor: progress;
 }
 .first-run {
@@ -748,7 +797,7 @@ details > summary::-webkit-details-marker {
 .bar {
   height: 10px;
   border-radius: 999px;
-  background: #e6e7f2;
+  background: var(--track);
   overflow: hidden;
 }
 .bar i {
@@ -763,7 +812,7 @@ details > summary::-webkit-details-marker {
   height: 6px;
 }
 .bar.thin i {
-  background: #8d85ef;
+  background: var(--brand-light);
 }
 .setup {
   display: grid;
@@ -824,7 +873,7 @@ details > summary::-webkit-details-marker {
 .song .actions a,
 .song .actions button {
   font: 500 14px/1 var(--ui);
-  color: var(--brand);
+  color: var(--link);
   background: none;
   border: 0;
   padding: 0;
@@ -869,7 +918,7 @@ details > summary::-webkit-details-marker {
   cursor: pointer;
 }
 .play:hover {
-  background: var(--brand-deep);
+  background: var(--brand-hover);
 }
 .play svg {
   width: 18px;
@@ -895,12 +944,12 @@ input[type="range"] {
 input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(to right, var(--brand) var(--p), #dfe1ee var(--p));
+  background: linear-gradient(to right, var(--brand) var(--p), var(--track) var(--p));
 }
 input[type="range"]::-moz-range-track {
   height: 6px;
   border-radius: 999px;
-  background: #dfe1ee;
+  background: var(--track);
 }
 input[type="range"]::-moz-range-progress {
   height: 6px;
@@ -913,14 +962,14 @@ input[type="range"]::-webkit-slider-thumb {
   height: 14px;
   margin-top: -4px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--field);
   border: 2px solid var(--brand);
 }
 input[type="range"]::-moz-range-thumb {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--field);
   border: 2px solid var(--brand);
 }
 
@@ -1053,8 +1102,8 @@ input[type="range"]::-moz-range-thumb {
       to bottom,
       transparent 0,
       transparent calc(var(--lyric-line) - 1px),
-      #e2e5f0 calc(var(--lyric-line) - 1px),
-      #e2e5f0 var(--lyric-line)
+      var(--rule) calc(var(--lyric-line) - 1px),
+      var(--rule) var(--lyric-line)
     );
   }
   .sheet-foot {
@@ -1117,5 +1166,36 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
 }
 .example-btn:hover {
-  background: #e2e0fc;
+  background: var(--brand-soft-hover);
+}
+
+/* Theme switch in the header */
+.theme-btn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.theme-btn:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+.theme-btn svg {
+  width: 19px;
+  height: 19px;
+}
+.theme-btn .sun {
+  display: none;
+}
+:root[data-theme="dark"] .theme-btn .sun {
+  display: block;
+}
+:root[data-theme="dark"] .theme-btn .moon {
+  display: none;
 }
