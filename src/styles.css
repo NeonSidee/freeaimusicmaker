@@ -1464,7 +1464,9 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .show-more {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 12px auto 0;
   padding: 9px 18px;
   border-radius: 999px;
@@ -1477,4 +1479,16 @@ input[type="range"]::-moz-range-thumb {
 .show-more:hover {
   border-color: var(--brand);
   background: var(--brand-soft);
+}
+.show-more svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.show-more[hidden] {
+  display: none;
 }

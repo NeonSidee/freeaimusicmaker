@@ -846,7 +846,7 @@ async function renderSongs(freshId?: string) {
   const songs = await listSongs();
   const hiddenCount = Math.max(0, songs.length - visibleSongs);
   showMoreBtn.hidden = hiddenCount === 0;
-  showMoreBtn.textContent = `+ Show ${Math.min(MORE_SONGS, hiddenCount)} more`;
+  showMoreBtn.innerHTML = `Show ${Math.min(MORE_SONGS, hiddenCount)} more <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
   songsEmpty.hidden = true;
   songsSection.hidden = songs.length === 0;
   $<HTMLSpanElement>("songs-count").textContent = `${songs.length} ${songs.length === 1 ? "song" : "songs"}, saved in this browser`;
