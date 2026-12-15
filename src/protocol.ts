@@ -26,5 +26,6 @@ export type FromWorker =
   | { type: "done"; jobId: string; seed: number; durationSeconds: number; wav: Blob; mp3: Blob }
   | { type: "error"; jobId: string; message: string }
   | { type: "cancelled"; jobId: string }
+  | { type: "profile"; jobId: string; profile: unknown }
   | { type: "cacheCleared" }
   | { type: "deviceLost"; message: string };

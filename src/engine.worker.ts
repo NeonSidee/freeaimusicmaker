@@ -57,12 +57,49 @@ class CountingSource implements ModelSource {
 let networkBytes = 0;
 let reportBytes: (() => void) | undefined;
 
+// ---- timing profile: where each song's time goes (printed to the console) ----
+interface ProfileSum { ms: number; n: number; mb: number }
+let profileSums: Record<string, ProfileSum> = {};
+let profileEvents: [number, string, number, number][] = [];
+let profileStart = 0;
+const prof = (key: string, ms: number, bytes = 0) => {
+  const sum = (profileSums[key] ??= { ms: 0, n: 0, mb: 0 });
+  sum.ms += ms;
+  sum.n += 1;
+  sum.mb += bytes / 1e6;
+};
+(globalThis as { __prof?: typeof prof }).__prof = prof;
+
+/** Times every read the engine makes (cache hits and downloads alike). */
+class TimedSource implements ModelSource {
+  readonly id: string;
+  constructor(private readonly inner: ModelSource, private readonly key: string) {
+    this.id = inner.id;
+  }
+  readText(path: string, signal?: AbortSignal) {
+    return this.inner.readText(path, signal);
+  }
+  readJson(path: string, signal?: AbortSignal) {
+    return this.inner.readJson(path, signal);
+  }
+  async readRange(path: string, start: number, end: number, signal?: AbortSignal) {
+    const t0 = performance.now();
+    const data = await this.inner.readRange(path, start, end, signal);
+    prof(this.key, performance.now() - t0, data.byteLength);
+    return data;
+  }
+  stat(path: string, signal?: AbortSignal): Promise<ModelFileInfo> {
+    return this.inner.stat(path, signal);
+  }
+}
+
 function source(ref: Parameters<typeof huggingFaceSource>[0]): ModelSource {
   const counted = new CountingSource(huggingFaceSource(ref), (bytes) => {
     networkBytes += bytes;
     reportBytes?.();
   });
-  return new CachedModelSource(new ReadAheadSource(counted), { cache: cacheStorage });
+  const timedNet = new TimedSource(counted, "net");
+  return new TimedSource(new CachedModelSource(new ReadAheadSource(timedNet), { cache: cacheStorage }), "read");
 }
 
 function sourcesFor(model: ModelId) {
@@ -123,7 +160,11 @@ async function generate(jobId: string, settings: SongSettings, seed: number) {
 
   try {
     post({ type: "stage", jobId, stage: "starting", completed: 0, total: 1 });
+    profileSums = {};
+    profileEvents = [];
+    profileStart = performance.now();
     const ace = await getEngine(settings.model);
+    prof("engine", performance.now() - profileStart);
     const instrumental = lyricsFor(settings) === "[Instrumental]";
     const result = await ace.generate({
       prompt: settings.style.trim() || "Catchy modern pop song",
@@ -136,13 +177,40 @@ async function generate(jobId: string, settings: SongSettings, seed: number) {
       schedule: settings.fast ? turboSchedule({ inferSteps: 4 }) : undefined,
       signal: controller.signal,
       onProgress: (stage, completed, total) => {
+        profileEvents.push([Math.round(performance.now() - profileStart), stage, completed, total]);
         post({ type: "stage", jobId, stage, completed, total });
       },
     });
+    const generatedMs = performance.now() - profileStart;
     post({ type: "download", jobId, loadedBytes: networkBytes });
     post({ type: "stage", jobId, stage: "encoding mp3", completed: 0, total: 1 });
     const wav = result.toBlob(16);
+    const mp3Start = performance.now();
     const mp3 = await encodeMp3(result.pcm, result.samplesPerChannel, result.sampleRate);
+    prof("mp3", performance.now() - mp3Start);
+    // A quick fingerprint of the audio, to compare runs when tuning
+    let peak = 0;
+    let energy = 0;
+    for (let i = 0; i < result.pcm.length; i += 97) {
+      const v = Math.abs(result.pcm[i]!);
+      if (v > peak) peak = v;
+      energy += v * v;
+    }
+    post({
+      type: "profile",
+      jobId,
+      profile: {
+        seconds: settings.durationSeconds,
+        fast: settings.fast,
+        totalMs: Math.round(performance.now() - profileStart),
+        generateMs: Math.round(generatedMs),
+        sums: Object.fromEntries(
+          Object.entries(profileSums).map(([k, v]) => [k, { ms: Math.round(v.ms), n: v.n, mb: Math.round(v.mb) }]),
+        ),
+        events: profileEvents,
+        audio: { peak: +peak.toFixed(4), rms: +Math.sqrt(energy / (result.pcm.length / 97)).toFixed(5) },
+      },
+    });
     post({ type: "done", jobId, seed: result.seed, durationSeconds: result.durationSeconds, wav, mp3 });
   } catch (error) {
     if (controller.signal.aborted) {

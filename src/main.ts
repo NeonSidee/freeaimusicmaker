@@ -367,6 +367,10 @@ function onWorkerMessage(message: FromWorker) {
     case "stage":
       renderProgress(message.stage, message.completed, message.total);
       break;
+    case "profile":
+      (window as unknown as { __profile?: unknown }).__profile = message.profile;
+      console.debug("[timing]", JSON.stringify(message.profile));
+      break;
     case "download":
       downloadedBytes = message.loadedBytes;
       renderDownload();

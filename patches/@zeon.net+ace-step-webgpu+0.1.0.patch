@@ -1,8 +1,72 @@
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
+index 336402b..466a7bf 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
+@@ -26,8 +26,10 @@ export async function runAceDitForwardStreaming(cache, reader, scratch, io, shap
+     const run = async (dispatches, label) => {
+         try {
+             options.signal?.throwIfAborted();
++            const __t0 = performance.now();
+             submitDispatches(cache.device, dispatches, label);
+             await cache.device.queue.onSubmittedWorkDone();
++            globalThis.__prof?.("dit.gpu", performance.now() - __t0);
+             options.signal?.throwIfAborted();
+         }
+         finally {
+@@ -40,12 +42,16 @@ export async function runAceDitForwardStreaming(cache, reader, scratch, io, shap
+         ...(options.maxFetchBytes === undefined ? {} : { maxFetchBytes: options.maxFetchBytes }),
+         onProgress: (done, total, name) => options.onProgress?.(stage, done, total, name),
+     });
++    const __t2 = performance.now();
+     const head = await reader.loadModelHead(readOptions("head"));
++    globalThis.__prof?.("dit.head", performance.now() - __t2);
+     try {
+         await run(encodeDitModelPrelude(cache, scratch, head.weights, io, config, shape), "ace.dit.prelude");
+         for (let index = 0; index < config.numHiddenLayers; index += 1) {
+             options.signal?.throwIfAborted();
++            const __t1 = performance.now();
+             const layer = await reader.loadLayer(index, readOptions(index));
++            globalThis.__prof?.("dit.load", performance.now() - __t1);
+             const adapters = layerAdapters(options.adapters, index);
+             try {
+                 await run(encodeDitModelLayer(cache, scratch, layer.weights, layer.scaleShiftTable, io, config, shape, index, { adapters }), `ace.dit.layer.${index}`);
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
-index 0718412..79252e6 100644
+index 0718412..075ae52 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
-@@ -289,7 +289,7 @@ export async function generateTextToMusic(device, sources, input) {
+@@ -37,9 +37,12 @@ export async function generateTextToMusic(device, sources, input) {
+     const progress = input.onProgress;
+     const cache = new ComputePipelineCache(device);
+     progress?.("conditioning", 0, 1);
++    const __tc = performance.now();
+     const pipeline = await loadTextConditionPipeline(device, sources.qwen, sources.ace, {
+         ...(input.signal === undefined ? {} : { signal: input.signal }),
+     });
++    globalThis.__prof?.("cond.load", performance.now() - __tc);
++    const __te = performance.now();
+     let condition;
+     let nonCoverCondition;
+     try {
+@@ -58,6 +61,7 @@ export async function generateTextToMusic(device, sources, input) {
+     finally {
+         pipeline.dispose();
+     }
++    globalThis.__prof?.("cond.encode", performance.now() - __te);
+     const owned = [];
+     const store = (values, label) => {
+         const buffer = createStorageBuffer(device, values, label);
+@@ -280,16 +284,18 @@ export async function generateTextToMusic(device, sources, input) {
+         owned.length = 0;
+         input.signal?.throwIfAborted();
+         progress?.("vae", 0, 1);
++        const __tv = performance.now();
+         const vae = await loadVaeDecoder(device, sources.vae, {
+             ...(input.signal === undefined ? {} : { signal: input.signal }),
+         });
++        globalThis.__prof?.("vae.load", performance.now() - __tv);
+         try {
+             if (vae.descriptor.config.inputChannels !== config.latentChannels ||
+                 vae.descriptor.config.audioChannels !== 2) {
                  throw new AceStepError("INVALID_CHECKPOINT", "DiT latent and VAE audio dimensions are incompatible");
              }
              const vaeLatent = await sampled.toChannelMajor(cache);
@@ -12,23 +76,47 @@ index 0718412..79252e6 100644
              return {
                  pcm: decoded.pcm,
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
-index e5f0e79..7c1b7bc 100644
+index e5f0e79..d5446b5 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
-@@ -194,6 +194,7 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
+@@ -194,8 +194,10 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
      });
      let pcm;
      let totalSamples = 0;
 +    let tileIndex = 0;
      for (const tile of tiles) {
          options.signal?.throwIfAborted();
++        const __t0 = performance.now();
          const windowFrames = tile.windowEnd - tile.windowStart;
-@@ -238,6 +239,8 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
+         let window = latent;
+         let ownedWindow;
+@@ -238,6 +240,9 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
                  buffer.destroy();
              ownedWindow?.destroy();
          }
 +        tileIndex += 1;
++        globalThis.__prof?.("vae.tile", performance.now() - __t0);
 +        options.onTile?.(tileIndex, tiles.length);
      }
      if (pcm === undefined)
          throw new RangeError("VAE decode planned no windows");
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/weights.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/weights.js
+index b277263..715fca0 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/weights.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/weights.js
+@@ -56,6 +56,7 @@ export function uploadWeight(device, source, options) {
+         throw new AceStepError("INVALID_CHECKPOINT", `${name}: ${options.sourceDtype} cannot be uploaded to a GPU buffer`);
+     }
+     const total = checkLength(source, options.sourceDtype, options.shape, name);
++    const __t0 = performance.now();
+     const targetBytes = gpuPrecisionBytes(options.precision);
+     // WebGPU buffer sizes must be a multiple of 4; an odd f16 count is padded.
+     const byteLength = Math.ceil((total * targetBytes) / 4) * 4;
+@@ -89,6 +90,7 @@ export function uploadWeight(device, source, options) {
+         buffer.destroy();
+         throw error;
+     }
++    globalThis.__prof?.("upload", performance.now() - __t0, byteLength);
+     return {
+         name,
+         buffer,
