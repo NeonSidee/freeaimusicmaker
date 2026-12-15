@@ -963,7 +963,19 @@ function createPlayer(src: string, duration: number, title: string): { wrap: HTM
   // Controls in the middle, like a music app: skips either side of play
   const transport = document.createElement("div");
   transport.className = "transport";
-  transport.append(skip(-15), skip(-10), skip(-5), button, skip(5), skip(10), skip(15));
+  const skips = [skip(-15), skip(-10), skip(-5), skip(5), skip(10), skip(15)];
+  // Tucked behind the play button until the song is played; each one slides
+  // out from the button's centre. --shift is its distance from there.
+  skips.forEach((b, i) => {
+    const side = i < 3 ? 1 : -1;
+    const steps = i < 3 ? 2 - i : i - 3; // 0 nearest the button
+    b.style.setProperty("--shift", `${side * (57 + steps * 38)}px`);
+    b.style.setProperty("--delay", `${steps * 40}ms`);
+  });
+  transport.append(skips[0]!, skips[1]!, skips[2]!, button, skips[3]!, skips[4]!, skips[5]!);
+  const setOpen = (open: boolean) => transport.classList.toggle("open", open);
+  audio.addEventListener("play", () => setOpen(true));
+  audio.addEventListener("ended", () => setOpen(false));
   wrap.append(seek, time, volumeControl(audio));
 
   const outer = document.createElement("div");

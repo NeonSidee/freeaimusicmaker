@@ -1614,3 +1614,25 @@ input[type="range"]::-moz-range-thumb {
 .song .actions .song-btn.delete:hover {
   background: color-mix(in srgb, var(--danger) 15%, transparent);
 }
+
+/* Skips live behind the play button until a song is played, then slide out */
+.transport .play {
+  position: relative;
+  z-index: 2;
+}
+.transport .seek-skip {
+  transition: transform 260ms cubic-bezier(0.3, 1.25, 0.5, 1) var(--delay, 0ms), opacity 180ms ease var(--delay, 0ms),
+    visibility 0s linear 0s, color 120ms ease, background 120ms ease;
+}
+.transport:not(.open) .seek-skip {
+  transform: translateX(var(--shift, 0)) scale(0.4);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 200ms ease, opacity 140ms ease, visibility 0s linear 200ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .transport .seek-skip {
+    transition: none !important;
+  }
+}
