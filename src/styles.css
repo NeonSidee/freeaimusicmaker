@@ -1544,6 +1544,11 @@ input[type="range"]::-moz-range-thumb {
 .volume.is-muted .volume-btn {
   color: var(--muted);
 }
+/* Open, it is the same solid panel either way, so the slider track shows */
+.volume.is-muted:hover::before,
+.volume.is-muted:focus-within::before {
+  background: var(--field);
+}
 .volume:hover .volume-btn,
 .volume:focus-within .volume-btn {
   color: var(--link);
