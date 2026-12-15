@@ -9,6 +9,7 @@ import {
   type ModelSource,
 } from "@zeon.net/ace-step-webgpu/core";
 import { BrowserCacheStorage } from "./cache";
+import { ReadAheadSource } from "./readahead";
 import {
   BUNDLE_REPO,
   BUNDLE_REVISION,
@@ -61,7 +62,7 @@ function source(ref: Parameters<typeof huggingFaceSource>[0]): ModelSource {
     networkBytes += bytes;
     reportBytes?.();
   });
-  return new CachedModelSource(counted, { cache: cacheStorage });
+  return new CachedModelSource(new ReadAheadSource(counted), { cache: cacheStorage });
 }
 
 function sourcesFor(model: ModelId) {

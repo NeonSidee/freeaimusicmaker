@@ -1,0 +1,136 @@
+// Parallel read-ahead for model downloads.
+//
+// The engine asks for weights one range at a time and waits for each before
+// asking for the next, so a single connection is idle while weights are
+// uploaded to the GPU and saved. This source splits files into fixed chunks,
+// downloads several at once ahead of where the engine is reading, and hands
+// back exactly the bytes asked for.
+import type { ModelFileInfo, ModelSource } from "@zeon.net/ace-step-webgpu/core";
+
+const CHUNK = 16 * 1024 * 1024; // 16 MiB per request
+const AHEAD = 12; // chunks kept in flight / buffered ahead (~192 MiB)
+const PARALLEL = 6; // simultaneous requests
+const SMALL = 1024 * 1024; // tiny reads (headers) go straight through
+
+interface Chunk {
+  promise: Promise<ArrayBuffer>;
+}
+
+export class ReadAheadSource implements ModelSource {
+  readonly id: string;
+  private chunks = new Map<string, Chunk>();
+  private sizes = new Map<string, Promise<number>>();
+  private queue: (() => void)[] = [];
+  private active = 0;
+  private controller = new AbortController();
+  private currentPath = "";
+
+  constructor(private readonly inner: ModelSource) {
+    this.id = inner.id;
+  }
+
+  readText(path: string, signal?: AbortSignal) {
+    return this.inner.readText(path, signal);
+  }
+  readJson(path: string, signal?: AbortSignal) {
+    return this.inner.readJson(path, signal);
+  }
+  stat(path: string, signal?: AbortSignal): Promise<ModelFileInfo> {
+    return this.inner.stat(path, signal);
+  }
+
+  private size(path: string, signal?: AbortSignal): Promise<number> {
+    let size = this.sizes.get(path);
+    if (!size) {
+      size = this.inner.stat(path, signal).then((info) => info.byteLength);
+      size.catch(() => this.sizes.delete(path));
+      this.sizes.set(path, size);
+    }
+    return size;
+  }
+
+  // Runs at most PARALLEL fetches at a time, nearest chunks first (FIFO).
+  private limit<T>(task: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const run = () => {
+        this.active++;
+        task()
+          .then(resolve, reject)
+          .finally(() => {
+            this.active--;
+            this.queue.shift()?.();
+          });
+      };
+      if (this.active < PARALLEL) run();
+      else this.queue.push(run);
+    });
+  }
+
+  private chunk(path: string, index: number, fileSize: number): Promise<ArrayBuffer> {
+    const key = `${path}#${index}`;
+    const existing = this.chunks.get(key);
+    if (existing) return existing.promise;
+    const start = index * CHUNK;
+    const end = Math.min(fileSize, start + CHUNK);
+    const signal = this.controller.signal;
+    const promise = this.limit(async () => {
+      signal.throwIfAborted();
+      try {
+        return await this.inner.readRange(path, start, end, signal);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        // One quiet retry for a dropped connection
+        return await this.inner.readRange(path, start, end, signal);
+      }
+    });
+    promise.catch(() => this.chunks.delete(key));
+    this.chunks.set(key, { promise });
+    return promise;
+  }
+
+  private reset() {
+    this.controller.abort();
+    this.controller = new AbortController();
+    this.chunks.clear();
+    this.queue = [];
+  }
+
+  async readRange(path: string, start: number, end: number, signal?: AbortSignal): Promise<ArrayBuffer> {
+    if (end - start <= SMALL) return this.inner.readRange(path, start, end, signal);
+    if (signal?.aborted) this.reset();
+    signal?.throwIfAborted();
+    const onAbort = () => this.reset();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const fileSize = await this.size(path, signal);
+      if (path !== this.currentPath) {
+        // Moved to another file: drop the old file's buffered chunks
+        for (const key of this.chunks.keys()) if (!key.startsWith(`${path}#`)) this.chunks.delete(key);
+        this.currentPath = path;
+      }
+      const first = Math.floor(start / CHUNK);
+      const last = Math.floor((end - 1) / CHUNK);
+      const lastInFile = Math.floor((fileSize - 1) / CHUNK);
+      const needed: Promise<ArrayBuffer>[] = [];
+      for (let i = first; i <= last; i++) needed.push(this.chunk(path, i, fileSize));
+      for (let i = last + 1; i <= Math.min(lastInFile, last + AHEAD); i++) void this.chunk(path, i, fileSize).catch(() => {});
+
+      const parts = await Promise.all(needed);
+      const out = new Uint8Array(end - start);
+      let offset = 0;
+      parts.forEach((part, n) => {
+        const chunkStart = (first + n) * CHUNK;
+        const from = Math.max(start, chunkStart) - chunkStart;
+        const to = Math.min(end, chunkStart + part.byteLength) - chunkStart;
+        out.set(new Uint8Array(part, from, to - from), offset);
+        offset += to - from;
+      });
+      // Chunks fully behind this read won't be needed again (reads go forward)
+      for (let i = first; i < last; i++) this.chunks.delete(`${path}#${i}`);
+      if (end % CHUNK === 0) this.chunks.delete(`${path}#${last}`);
+      return out.buffer;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+    }
+  }
+}
