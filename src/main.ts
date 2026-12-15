@@ -26,7 +26,7 @@ const stageEl = $<HTMLSpanElement>("progress-stage");
 const timeEl = $<HTMLSpanElement>("progress-time");
 const downloadEl = $<HTMLParagraphElement>("progress-download");
 const errorEl = $<HTMLParagraphElement>("error");
-const pillEl = $<HTMLParagraphElement>("gpu-pill");
+
 const songList = $<HTMLOListElement>("song-list");
 const songsEmpty = $<HTMLParagraphElement>("songs-empty");
 const songsSection = $<HTMLElement>("songs-section");
@@ -225,11 +225,8 @@ async function checkGpu() {
     showError("Your browser couldn't get ready to make songs. Check that hardware acceleration is on in your browser settings, then reload.");
   }
 }
-function setPill(state: string, text: string) {
-  pillEl.dataset.state = state;
-  pillEl.textContent = text;
-  pillEl.title = text;
-}
+// The page only speaks up when something is wrong; the card's message says what to do.
+function setPill(_state: string, _text: string) {}
 
 async function updateStorage() {
   try {
