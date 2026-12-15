@@ -817,6 +817,20 @@ details > summary::-webkit-details-marker {
   display: grid;
   gap: 6px;
 }
+.setup-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.setup-row p {
+  margin: 0;
+}
+.speed {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
 .progress .link-btn {
   justify-self: start;
 }

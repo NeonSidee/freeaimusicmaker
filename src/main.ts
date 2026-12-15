@@ -334,6 +334,8 @@ function runNext() {
   activeJob = { ...next, started: performance.now() };
   downloadedBytes = 0;
   savedBefore = 0;
+  speedSamples = [];
+  rateEl.textContent = "";
   samplingSteps = next.settings.fast ? 4 : 8;
   // Count what an earlier, interrupted setup already saved, so the bar resumes
   void navigator.storage?.estimate?.().then(({ usage }) => {
@@ -365,6 +367,7 @@ function onWorkerMessage(message: FromWorker) {
     case "download":
       downloadedBytes = message.loadedBytes;
       renderDownload();
+      renderSpeed();
       break;
     case "done": {
       const job = activeJob;
@@ -466,6 +469,19 @@ function renderProgress(stage: string, completed: number, total: number) {
 // First-time setup gets its own bar so people can see the big download moving.
 const setupEl = $<HTMLDivElement>("setup");
 const setupFill = $<HTMLElement>("setup-fill");
+const rateEl = $<HTMLSpanElement>("download-speed");
+// Speed over the last few seconds, so it reads steadily instead of jumping
+let speedSamples: { t: number; bytes: number }[] = [];
+function renderSpeed() {
+  const now = performance.now();
+  speedSamples.push({ t: now, bytes: downloadedBytes });
+  speedSamples = speedSamples.filter((s) => now - s.t <= 3000);
+  const first = speedSamples[0]!;
+  const seconds = (now - first.t) / 1000;
+  if (seconds < 0.5) return;
+  const mbps = (downloadedBytes - first.bytes) / seconds / 1e6;
+  rateEl.textContent = mbps >= 0.1 ? `${mbps >= 10 ? Math.round(mbps) : mbps.toFixed(1)} MB/s` : "";
+}
 function renderDownload() {
   if (!activeJob || downloadedBytes < 5e6) {
     setupEl.hidden = true;
