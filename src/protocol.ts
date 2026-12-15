@@ -21,6 +21,8 @@ export interface Tuning {
   readonly tier: MemoryTier;
   /** Run the engine's original slow path, to compare results when tuning. */
   readonly reference?: boolean | undefined;
+  /** Fast kernels to hold back, e.g. "attention,vae". For tracking down a difference. */
+  readonly fastOff?: string | undefined;
 }
 
 export type ToWorker =

@@ -1,5 +1,5 @@
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
-index 336402b..0a4ddfe 100644
+index 336402b..09059d5 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
 @@ -1,6 +1,7 @@
@@ -26,7 +26,7 @@ index 336402b..0a4ddfe 100644
          ...(options.signal === undefined ? {} : { signal: options.signal }),
          ...(options.maxFetchBytes === undefined ? {} : { maxFetchBytes: options.maxFetchBytes }),
 +        // Adapters patch float32 weights, so only adapter-free runs keep bfloat16.
-+        packed: fastKernelsEnabled() && (options.adapters === undefined || options.adapters.length === 0),
++        packed: fastKernelsEnabled("linear") && (options.adapters === undefined || options.adapters.length === 0),
          onProgress: (done, total, name) => options.onProgress?.(stage, done, total, name),
      });
 +    const __t2 = performance.now();
@@ -245,20 +245,27 @@ index 45a46bf..f427d63 100644
  //# sourceMappingURL=ace-dit-weight-reader.js.map
 \ No newline at end of file
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/dit-layer.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/dit-layer.js
-index 8868801..a813c01 100644
+index 8868801..c62a231 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/dit-layer.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/dit-layer.js
-@@ -2,6 +2,7 @@ import { AceStepError } from "../../core/dist/index.js";
+@@ -1,7 +1,9 @@
+ import { AceStepError } from "../../core/dist/index.js";
  import { MODULATION_CHUNKS, prepareAdaRmsNorm, prepareResidual } from "./kernels/modulation.js";
  import { prepareAttention } from "./kernels/attention.js";
++import { fastAttentionOk, prepareAttentionFast } from "./kernels/attention-fast.js";
  import { prepareLinear } from "./kernels/linear.js";
 +import { fastKernelsEnabled, fastLinearShapeOk, isBf16Weight, prepareLinearFast, } from "./kernels/linear-fast.js";
  import { prepareRmsNorm } from "./kernels/rmsnorm.js";
  import { prepareRope } from "./kernels/rope.js";
  import { prepareSwiGlu } from "./kernels/activation.js";
-@@ -143,7 +144,16 @@ export function encodeDitLayer(cache, scratch, weights, io, shape) {
+@@ -142,8 +144,21 @@ export function encodeDitLayer(cache, scratch, weights, io, shape) {
+             throw new AceStepError("INTERNAL_INVARIANT", `Adapters need an intermediate ${adapter.intermediateWidth} wide, but the layer scratch has ${scratch.adapterWidth}; pass adapterWidth`);
          }
      }
++    // Tiled attention where the mask allows it, as passes in execution order.
++    const attention = (buffers, config, mask) => fastKernelsEnabled("attention") && fastAttentionOk(config, mask)
++        ? prepareAttentionFast(cache, buffers, config, mask)
++        : [prepareAttention(cache, buffers, config, mask)];
      function dispatchLinear(moduleName, source, weight, result, linearShape) {
 -        dispatches.push(prepareLinear(cache, { source, weight, bias: io.noBias, result }, linearShape, false));
 +        const hasAdapters = io.adapters !== undefined && io.adapters.length > 0;
@@ -267,13 +274,31 @@ index 8868801..a813c01 100644
 +            throw new AceStepError("INTERNAL_INVARIANT", "Adapters need float32 layer weights; load the layer without packed weights");
 +        }
 +        const fast = packed ||
-+            (fastKernelsEnabled() && fastLinearShapeOk(linearShape.outFeatures, linearShape.inFeatures));
++            (fastKernelsEnabled("linear") && fastLinearShapeOk(linearShape.outFeatures, linearShape.inFeatures));
 +        dispatches.push(fast
 +            ? prepareLinearFast(cache, { source, weight, bias: io.noBias, result }, linearShape, false)
 +            : prepareLinear(cache, { source, weight, bias: io.noBias, result }, linearShape, false));
          if (io.adapters !== undefined && io.adapters.length > 0) {
              dispatches.push(...encodeAdapterDeltas(cache, io.adapters, moduleName, {
                  source,
+@@ -180,7 +195,7 @@ export function encodeDitLayer(cache, scratch, weights, io, shape) {
+     dispatches.push(
+     // Seq-major layout makes a head's headDim values contiguous, so per-head
+     // RMSNorm is just a norm whose rows are heads.
+-    prepareRmsNorm(cache, { source: scratch.q, weight: weights.selfQNorm, result: scratch.qNormed }, { rows: seq * heads, cols: headDim }, rmsNormEps), prepareRmsNorm(cache, { source: scratch.k, weight: weights.selfKNorm, result: scratch.kNormed }, { rows: seq * kvHeads, cols: headDim }, rmsNormEps), prepareRope(cache, { source: scratch.qNormed, cos: io.cos, sin: io.sin, result: scratch.qRoped }, { heads, seq, headDim }, "seq-major"), prepareRope(cache, { source: scratch.kNormed, cos: io.cos, sin: io.sin, result: scratch.kRoped }, { heads: kvHeads, seq, headDim }, "seq-major"), prepareAttention(cache, {
++    prepareRmsNorm(cache, { source: scratch.q, weight: weights.selfQNorm, result: scratch.qNormed }, { rows: seq * heads, cols: headDim }, rmsNormEps), prepareRmsNorm(cache, { source: scratch.k, weight: weights.selfKNorm, result: scratch.kNormed }, { rows: seq * kvHeads, cols: headDim }, rmsNormEps), prepareRope(cache, { source: scratch.qNormed, cos: io.cos, sin: io.sin, result: scratch.qRoped }, { heads, seq, headDim }, "seq-major"), prepareRope(cache, { source: scratch.kNormed, cos: io.cos, sin: io.sin, result: scratch.kRoped }, { heads: kvHeads, seq, headDim }, "seq-major"), ...attention({
+         query: scratch.qRoped,
+         key: scratch.kRoped,
+         value: scratch.v,
+@@ -213,7 +228,7 @@ export function encodeDitLayer(cache, scratch, weights, io, shape) {
+     dispatches.push(prepareRmsNorm(cache, { source: scratch.crossQ, weight: weights.crossQNorm, result: scratch.crossQNormed }, { rows: seq * heads, cols: headDim }, rmsNormEps), prepareRmsNorm(cache, { source: scratch.crossK, weight: weights.crossKNorm, result: scratch.crossKNormed }, { rows: encoderSeq * kvHeads, cols: headDim }, rmsNormEps), 
+     // No RoPE here. Cross-attention gets no positional encoding
+     // (modeling_acestep_v15_turbo.py:344-347 applies it only in the self path).
+-    prepareAttention(cache, {
++    ...attention({
+         query: scratch.crossQNormed,
+         key: scratch.crossKNormed,
+         value: scratch.crossV,
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.d.ts b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.d.ts
 index 19cd2d5..07d7ebd 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.d.ts
@@ -302,6 +327,289 @@ index e09ed93..e48251f 100644
 +export { releaseResidentVae } from "./vae-weight-loader.js";
  //# sourceMappingURL=index.js.map
 \ No newline at end of file
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/attention-fast.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/attention-fast.js
+new file mode 100644
+index 0000000..0ba0e12
+--- /dev/null
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/attention-fast.js
+@@ -0,0 +1,277 @@
++import { createUniformBuffer } from "./dispatch.js";
++/**
++ * Attention as three tiled passes instead of one loop per query:
++ *
++ *   1. scores = scale * Q @ Kt     (register-tiled, vec4 over the head dim)
++ *   2. softmax over each row, in place
++ *   3. context = P @ V             (register-tiled, vec4 over keys)
++ *
++ * The reference kernel walks every key for every (query, head) with a
++ * 128-wide accumulator in function memory. Here both products read each
++ * operand a handful of times per workgroup. Scores live in a scratch buffer
++ * whose rows are padded to a multiple of four keys; heads are processed in
++ * groups so the scratch stays under the storage binding.
++ *
++ * Same layouts as the reference: query and result are seq-major
++ * `[seq, heads, headDim]`, key and value `[keySeq, kvHeads, headDim]`.
++ * Supports no mask and the analytic sliding window (reference modes 0, 2).
++ */
++const SCORE_ROWS = 4;
++const SCORE_KEY_VECS = 2;
++const CONTEXT_ROWS = 8;
++const CONTEXT_DIM_VECS = 2;
++const PARAMS = `struct Params {
++  heads: u32,
++  kv_heads: u32,
++  groups: u32,
++  seq: u32,
++  key_seq: u32,
++  key_pad: u32,
++  head_dim: u32,
++  mask_mode: u32,
++  sliding_window: u32,
++  head0: u32,
++  head_count: u32,
++  scaling: f32,
++}`;
++let scoresWgsl;
++export function attentionScoresWgsl() {
++    if (scoresWgsl !== undefined)
++        return scoresWgsl;
++    const TR = SCORE_ROWS;
++    const TKV = SCORE_KEY_VECS;
++    const TK = 4 * TKV;
++    const lines = [];
++    lines.push(`${PARAMS}
++@group(0) @binding(0) var<storage, read> query: array<vec4<f32>>;
++@group(0) @binding(1) var<storage, read> key: array<vec4<f32>>;
++@group(0) @binding(2) var<storage, read_write> scores: array<f32>;
++@group(0) @binding(3) var<uniform> params: Params;
++@compute @workgroup_size(8, 8, 1)
++fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
++  let j0 = gid.x * ${TK}u;
++  let i0 = gid.y * ${TR}u;
++  let hz = gid.z;
++  if (j0 >= params.key_seq || i0 >= params.seq || hz >= params.head_count) { return; }
++  let head = params.head0 + hz;
++  let kv_head = head / params.groups;
++  let d4 = params.head_dim / 4u;
++  let last_i = params.seq - 1u;
++  let last_j = params.key_seq - 1u;`);
++    for (let r = 0; r < TR; r += 1)
++        lines.push(`  let qb${r} = (min(i0 + ${r}u, last_i) * params.heads + head) * d4;`);
++    for (let c = 0; c < TK; c += 1)
++        lines.push(`  let kb${c} = (min(j0 + ${c}u, last_j) * params.kv_heads + kv_head) * d4;`);
++    for (let r = 0; r < TR; r += 1)
++        for (let v = 0; v < TKV; v += 1)
++            lines.push(`  var a${r}_${v} = vec4<f32>(0.0);`);
++    lines.push(`  for (var d = 0u; d < d4; d += 1u) {`);
++    for (let v = 0; v < TKV; v += 1) {
++        lines.push(`    let m${v} = mat4x4<f32>(key[kb${4 * v} + d], key[kb${4 * v + 1} + d], key[kb${4 * v + 2} + d], key[kb${4 * v + 3} + d]);`);
++    }
++    for (let r = 0; r < TR; r += 1) {
++        lines.push(`    let q${r} = query[qb${r} + d];`);
++        for (let v = 0; v < TKV; v += 1)
++            lines.push(`    a${r}_${v} += q${r} * m${v};`);
++    }
++    lines.push(`  }`);
++    for (let r = 0; r < TR; r += 1) {
++        lines.push(`  if (i0 + ${r}u < params.seq) {`);
++        lines.push(`    let i = i0 + ${r}u;`);
++        lines.push(`    let base = (hz * params.seq + i) * params.key_pad + j0;`);
++        for (let v = 0; v < TKV; v += 1) {
++            for (let c = 0; c < 4; c += 1) {
++                const k = 4 * v + c;
++                lines.push(`    if (j0 + ${k}u < params.key_seq) {
++      let j = j0 + ${k}u;
++      var logit = a${r}_${v}[${c}] * params.scaling;
++      if (params.mask_mode == 2u && (max(i, j) - min(i, j)) > params.sliding_window) { logit = -1e30; }
++      scores[base + ${k}u] = logit;
++    }`);
++            }
++        }
++        lines.push(`  }`);
++    }
++    lines.push(`}`);
++    scoresWgsl = lines.join("\n");
++    return scoresWgsl;
++}
++export const ATTENTION_SOFTMAX_WGSL = `${PARAMS}
++@group(0) @binding(0) var<storage, read_write> scores: array<f32>;
++@group(0) @binding(1) var<uniform> params: Params;
++@compute @workgroup_size(64)
++fn main(
++  @builtin(global_invocation_id) gid: vec3<u32>,
++  @builtin(num_workgroups) groups: vec3<u32>,
++) {
++  let row = gid.x + gid.y * groups.x * 64u;
++  if (row >= params.head_count * params.seq) { return; }
++  let base = row * params.key_pad;
++  // A finite floor, as the reference: a fully masked row averages its keys.
++  var peak = -1e30;
++  for (var j = 0u; j < params.key_seq; j += 1u) { peak = max(peak, scores[base + j]); }
++  var total = 0.0;
++  for (var j = 0u; j < params.key_seq; j += 1u) { total += exp(scores[base + j] - peak); }
++  let inverse = 1.0 / total;
++  for (var j = 0u; j < params.key_seq; j += 1u) { scores[base + j] = exp(scores[base + j] - peak) * inverse; }
++  for (var j = params.key_seq; j < params.key_pad; j += 1u) { scores[base + j] = 0.0; }
++}
++`;
++let contextWgsl;
++export function attentionContextWgsl() {
++    if (contextWgsl !== undefined)
++        return contextWgsl;
++    const TR = CONTEXT_ROWS;
++    const TDV = CONTEXT_DIM_VECS;
++    const lines = [];
++    lines.push(`${PARAMS}
++@group(0) @binding(0) var<storage, read> probs: array<vec4<f32>>;
++@group(0) @binding(1) var<storage, read> value: array<vec4<f32>>;
++@group(0) @binding(2) var<storage, read_write> result: array<f32>;
++@group(0) @binding(3) var<uniform> params: Params;
++@compute @workgroup_size(4, 8, 2)
++fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
++  let dv0 = gid.x * ${TDV}u;
++  let i0 = gid.y * ${TR}u;
++  let hz = gid.z;
++  let d4 = params.head_dim / 4u;
++  if (dv0 >= d4 || i0 >= params.seq || hz >= params.head_count) { return; }
++  let head = params.head0 + hz;
++  let kv_head = head / params.groups;
++  let kp4 = params.key_pad / 4u;
++  let last_i = params.seq - 1u;
++  let last_j = params.key_seq - 1u;
++  let v_stride = params.kv_heads * d4;
++  let v_offset = kv_head * d4 + dv0;`);
++    for (let r = 0; r < TR; r += 1)
++        lines.push(`  let pb${r} = (hz * params.seq + min(i0 + ${r}u, last_i)) * kp4;`);
++    for (let r = 0; r < TR; r += 1)
++        for (let v = 0; v < TDV; v += 1)
++            lines.push(`  var a${r}_${v} = vec4<f32>(0.0);`);
++    lines.push(`  for (var j4 = 0u; j4 < kp4; j4 += 1u) {
++    let j = j4 * 4u;
++    // Padded keys carry zero probability; clamp so their value read is valid.
++    let vb0 = min(j, last_j) * v_stride + v_offset;
++    let vb1 = min(j + 1u, last_j) * v_stride + v_offset;
++    let vb2 = min(j + 2u, last_j) * v_stride + v_offset;
++    let vb3 = min(j + 3u, last_j) * v_stride + v_offset;`);
++    for (let v = 0; v < TDV; v += 1) {
++        lines.push(`    let m${v} = mat4x4<f32>(value[vb0 + ${v}u], value[vb1 + ${v}u], value[vb2 + ${v}u], value[vb3 + ${v}u]);`);
++    }
++    for (let r = 0; r < TR; r += 1) {
++        lines.push(`    let p${r} = probs[pb${r} + j4];`);
++        for (let v = 0; v < TDV; v += 1)
++            lines.push(`    a${r}_${v} += m${v} * p${r};`);
++    }
++    lines.push(`  }`);
++    for (let r = 0; r < TR; r += 1) {
++        lines.push(`  if (i0 + ${r}u < params.seq) {`);
++        lines.push(`    let o = ((i0 + ${r}u) * params.heads + head) * params.head_dim + dv0 * 4u;`);
++        for (let v = 0; v < TDV; v += 1) {
++            for (let c = 0; c < 4; c += 1) {
++                lines.push(`    if (dv0 + ${v}u < d4) { result[o + ${4 * v + c}u] = a${r}_${v}[${c}]; }`);
++            }
++        }
++        lines.push(`  }`);
++    }
++    lines.push(`}`);
++    contextWgsl = lines.join("\n");
++    return contextWgsl;
++}
++/** Mask kinds the tiled path covers; anything else stays on the reference kernel. */
++export function fastAttentionOk(config, mask) {
++    return ((mask.kind === "none" || mask.kind === "sliding") &&
++        config.headDim % 4 === 0 &&
++        config.heads % config.kvHeads === 0);
++}
++const scratchByDevice = new WeakMap();
++/**
++ * One scores scratch per device, grown on demand. Attention calls in a pass
++ * run in order, so they can all share it. An outgrown buffer is handed to the
++ * caller to destroy with its dispatch, after earlier dispatches have run.
++ */
++function scoresScratch(device, bytes, retired) {
++    const current = scratchByDevice.get(device);
++    if (current !== undefined && current.size >= bytes)
++        return current;
++    if (current !== undefined)
++        retired.push(current);
++    const created = device.createBuffer({
++        label: "attention.scores",
++        size: bytes,
++        usage: GPUBufferUsage.STORAGE,
++    });
++    scratchByDevice.set(device, created);
++    return created;
++}
++export function attentionParams(config, mask, keyPad, head0, headCount) {
++    const data = new ArrayBuffer(48);
++    const u32 = new Uint32Array(data);
++    u32[0] = config.heads;
++    u32[1] = config.kvHeads;
++    u32[2] = config.heads / config.kvHeads;
++    u32[3] = config.seq;
++    u32[4] = config.keySeq;
++    u32[5] = keyPad;
++    u32[6] = config.headDim;
++    u32[7] = mask.kind === "sliding" ? 2 : 0;
++    u32[8] = mask.kind === "sliding" ? mask.window : 0;
++    u32[9] = head0;
++    u32[10] = headCount;
++    new Float32Array(data)[11] = config.scaling ?? config.headDim ** -0.5;
++    return u32;
++}
++/** Drop-in for `prepareAttention`, returning the passes in execution order. */
++export function prepareAttentionFast(cache, buffers, config, mask) {
++    const device = cache.device;
++    const keyPad = Math.ceil(config.keySeq / 4) * 4;
++    const limit = Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize, 256 * 1024 * 1024);
++    const bytesPerHead = config.seq * keyPad * 4;
++    const headsPerGroup = Math.max(1, Math.min(config.heads, Math.floor(limit / bytesPerHead)));
++    const retired = [];
++    const scratch = scoresScratch(device, Math.max(16, headsPerGroup * bytesPerHead), retired);
++    const scoresPipeline = cache.pipeline("attention.fast.scores", attentionScoresWgsl());
++    const softmaxPipeline = cache.pipeline("attention.fast.softmax", ATTENTION_SOFTMAX_WGSL);
++    const contextPipeline = cache.pipeline("attention.fast.context", attentionContextWgsl());
++    const bind = (pipeline, label, entries) => device.createBindGroup({
++        label,
++        layout: pipeline.getBindGroupLayout(0),
++        entries: entries.map((buffer, binding) => ({ binding, resource: { buffer } })),
++    });
++    const d4 = config.headDim / 4;
++    const dispatches = [];
++    for (let head0 = 0; head0 < config.heads; head0 += headsPerGroup) {
++        const headCount = Math.min(headsPerGroup, config.heads - head0);
++        const uniform = createUniformBuffer(device, attentionParams(config, mask, keyPad, head0, headCount), "attention.fast.params");
++        const rows = headCount * config.seq;
++        const softmaxGroups = Math.ceil(rows / 64);
++        dispatches.push({
++            label: "attention.fast.scores",
++            pipeline: scoresPipeline,
++            bindGroup: bind(scoresPipeline, "attention.fast.scores", [buffers.query, buffers.key, scratch, uniform]),
++            workgroups: [
++                Math.ceil(config.keySeq / (4 * SCORE_KEY_VECS) / 8),
++                Math.ceil(config.seq / SCORE_ROWS / 8),
++                headCount,
++            ],
++            owned: [uniform, ...retired.splice(0)],
++        }, {
++            label: "attention.fast.softmax",
++            pipeline: softmaxPipeline,
++            bindGroup: bind(softmaxPipeline, "attention.fast.softmax", [scratch, uniform]),
++            workgroups: softmaxGroups <= 65535 ? [softmaxGroups, 1, 1] : [65535, Math.ceil(softmaxGroups / 65535), 1],
++            owned: [],
++        }, {
++            label: "attention.fast.context",
++            pipeline: contextPipeline,
++            bindGroup: bind(contextPipeline, "attention.fast.context", [scratch, buffers.value, buffers.result, uniform]),
++            workgroups: [
++                Math.ceil(d4 / CONTEXT_DIM_VECS / 4),
++                Math.ceil(config.seq / CONTEXT_ROWS / 8),
++                Math.ceil(headCount / 2),
++            ],
++            owned: [],
++        });
++    }
++    return dispatches;
++}
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/dispatch.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/dispatch.js
 index 7b2e994..0366ff1 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/dispatch.js
@@ -335,10 +643,10 @@ index 7b2e994..0366ff1 100644
      if (bytes > limit) {
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-fast.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-fast.js
 new file mode 100644
-index 0000000..01d50e0
+index 0000000..4daf468
 --- /dev/null
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-fast.js
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,135 @@
 +import { createUniformBuffer } from "./dispatch.js";
 +/**
 + * Register-tiled `y = x @ Wt + b`.
@@ -375,8 +683,16 @@ index 0000000..01d50e0
 +        outFeatures > 0 &&
 +        outFeatures % FAST_TILE_FEATURES === 0);
 +}
-+export function fastKernelsEnabled() {
-+    return globalThis.__aceReference !== true;
++/**
++ * Whether the tiled kernels are in use. `globalThis.__aceReference = true`
++ * selects the reference kernels throughout; `globalThis.__aceFastOff` is a
++ * comma-separated list of kinds ("linear", "attention", "vae") to hold back.
++ */
++export function fastKernelsEnabled(kind) {
++    if (globalThis.__aceReference === true)
++        return false;
++    const off = globalThis.__aceFastOff;
++    return !(typeof off === "string" && kind !== undefined && off.split(",").includes(kind));
 +}
 +const wgslCache = new Map();
 +export function linearFastWgsl(bf16) {
@@ -466,6 +782,145 @@ index 0000000..01d50e0
 +        owned: [uniform],
 +    };
 +}
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/vae-fast.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/vae-fast.js
+new file mode 100644
+index 0000000..5d749bc
+--- /dev/null
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/vae-fast.js
+@@ -0,0 +1,133 @@
++import { createUniformBuffer } from "./dispatch.js";
++/**
++ * Register-tiled stride-1 `Conv1d` in `[channels, frames]` layout.
++ *
++ * The reference kernel computes one output sample per invocation and so
++ * re-reads its whole receptive field and weight row every time. Here an
++ * invocation computes TILE_CHANNELS output channels at TILE_POSITIONS
++ * neighbouring frames: each source sample feeds every channel of the tile and
++ * each weight every position, and an 8x8 workgroup shares both. Same weight
++ * layout and zero padding as the reference; sums differ by float32 rounding.
++ */
++export const VAE_TILE_CHANNELS = 8;
++export const VAE_TILE_POSITION_VECS = 2;
++const wgslCache = new Map();
++export function vaeConv1dFastWgsl(tileChannels = VAE_TILE_CHANNELS, positionVecs = VAE_TILE_POSITION_VECS) {
++    const cacheKey = `${tileChannels}:${positionVecs}`;
++    const cached = wgslCache.get(cacheKey);
++    if (cached !== undefined)
++        return cached;
++    const TC = tileChannels;
++    const TPV = positionVecs;
++    const TP = 4 * TPV;
++    const lines = [];
++    lines.push(`struct Params {
++  in_channels: u32,
++  out_channels: u32,
++  in_frames: u32,
++  out_frames: u32,
++  kernel_size: u32,
++  stride: u32,
++  padding: u32,
++  dilation: u32,
++  use_bias: u32,
++  first_out_channel: u32,
++  _pad1: u32,
++  _pad2: u32,
++}
++@group(0) @binding(0) var<storage, read> source: array<f32>;
++@group(0) @binding(1) var<storage, read> weight: array<f32>;
++@group(0) @binding(2) var<storage, read> bias: array<f32>;
++@group(0) @binding(3) var<storage, read_write> result: array<f32>;
++@group(0) @binding(4) var<uniform> params: Params;
++fn tap4(base: u32, frame: i32, last: i32) -> vec4<f32> {
++  // Zero padding: frames outside the input contribute nothing.
++  let f = vec4<i32>(frame, frame + 1, frame + 2, frame + 3);
++  let c = vec4<u32>(clamp(f, vec4<i32>(0), vec4<i32>(last)));
++  let v = vec4<f32>(source[base + c.x], source[base + c.y], source[base + c.z], source[base + c.w]);
++  return select(vec4<f32>(0.0), v, (f >= vec4<i32>(0)) & (f <= vec4<i32>(last)));
++}
++@compute @workgroup_size(8, 8)
++fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
++  let p0 = gid.x * ${TP}u;
++  let c0 = gid.y * ${TC}u;
++  if (p0 >= params.out_frames || c0 >= params.out_channels) { return; }
++  let last_channel = params.out_channels - 1u;
++  let last_frame = i32(params.in_frames) - 1;
++  let start = i32(p0) - i32(params.padding);
++  let row = params.in_channels * params.kernel_size;`);
++    for (let c = 0; c < TC; c += 1)
++        lines.push(`  let wr${c} = min(c0 + ${c}u, last_channel) * row;`);
++    for (let c = 0; c < TC; c += 1) {
++        lines.push(`  var b${c} = 0.0;`);
++        lines.push(`  if (params.use_bias != 0u) { b${c} = bias[params.first_out_channel + min(c0 + ${c}u, last_channel)]; }`);
++        for (let v = 0; v < TPV; v += 1)
++            lines.push(`  var a${c}_${v} = vec4<f32>(b${c});`);
++    }
++    lines.push(`  for (var ic = 0u; ic < params.in_channels; ic += 1u) {
++    let sb = ic * params.in_frames;
++    let wk = ic * params.kernel_size;
++    for (var tap = 0u; tap < params.kernel_size; tap += 1u) {
++      let frame = start + i32(tap * params.dilation);`);
++    for (let v = 0; v < TPV; v += 1)
++        lines.push(`      let s${v} = tap4(sb, frame + ${4 * v}, last_frame);`);
++    for (let c = 0; c < TC; c += 1) {
++        lines.push(`      let w${c} = weight[wr${c} + wk + tap];`);
++        for (let v = 0; v < TPV; v += 1)
++            lines.push(`      a${c}_${v} += s${v} * w${c};`);
++    }
++    lines.push(`    }
++  }`);
++    for (let c = 0; c < TC; c += 1) {
++        lines.push(`  if (c0 + ${c}u < params.out_channels) {`);
++        lines.push(`    let o = (params.first_out_channel + c0 + ${c}u) * params.out_frames + p0;`);
++        for (let v = 0; v < TPV; v += 1) {
++            for (let i = 0; i < 4; i += 1) {
++                lines.push(`    if (p0 + ${4 * v + i}u < params.out_frames) { result[o + ${4 * v + i}u] = a${c}_${v}[${i}]; }`);
++            }
++        }
++        lines.push(`  }`);
++    }
++    lines.push(`}`);
++    const code = lines.join("\n");
++    wgslCache.set(cacheKey, code);
++    return code;
++}
++/** The tiled conv covers stride 1, which is every decoder convolution. */
++export function fastVaeConvOk(shape) {
++    return (shape.stride ?? 1) === 1;
++}
++/** Drop-in for `prepareVaeConv1d` when `fastVaeConvOk(shape)`. */
++export function prepareVaeConv1dFast(cache, buffers, shape) {
++    const pipeline = cache.pipeline("vae-conv1d.fast", vaeConv1dFastWgsl());
++    const params = Uint32Array.from([
++        shape.inChannels,
++        shape.outChannels,
++        shape.inFrames,
++        shape.outFrames,
++        shape.kernelSize,
++        1,
++        shape.padding ?? 0,
++        shape.dilation ?? 1,
++        shape.useBias ? 1 : 0,
++        shape.firstOutChannel ?? 0,
++        0,
++        0,
++    ]);
++    const uniform = createUniformBuffer(cache.device, params, "vae-conv1d.fast.params");
++    return {
++        label: "vae-conv1d.fast",
++        pipeline,
++        bindGroup: cache.device.createBindGroup({
++            label: "vae-conv1d.fast",
++            layout: pipeline.getBindGroupLayout(0),
++            entries: [buffers.source, buffers.weight, buffers.bias, buffers.result, uniform].map((buffer, binding) => ({ binding, resource: { buffer } })),
++        }),
++        workgroups: [
++            Math.ceil(shape.outFrames / (4 * VAE_TILE_POSITION_VECS) / 8),
++            Math.ceil(shape.outChannels / VAE_TILE_CHANNELS / 8),
++            1,
++        ],
++        owned: [uniform],
++    };
++}
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
 index a23d7aa..6d7d329 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
@@ -547,11 +1002,15 @@ index 0718412..b01cbea 100644
              return {
                  pcm: decoded.pcm,
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
-index e5f0e79..4490959 100644
+index e5f0e79..ed666b6 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
-@@ -3,6 +3,71 @@ import { prepareCropAdd, prepareSnake1d, prepareVaeConv1d, prepareVaeConvTranspo
+@@ -1,8 +1,75 @@
+ import { conv1dOutputLength, convTranspose1dOutputLength, decoderStageChannels, planVaeDecodeTiles, } from "../../core/dist/index.js";
+ import { prepareCropAdd, prepareSnake1d, prepareVaeConv1d, prepareVaeConvTranspose1d, } from "./kernels/vae.js";
  import { createOutputBuffer, disposeDispatch, submitDispatches, } from "./kernels/dispatch.js";
++import { fastKernelsEnabled } from "./kernels/linear-fast.js";
++import { fastVaeConvOk, prepareVaeConv1dFast } from "./kernels/vae-fast.js";
  import { readBufferBytes } from "./weights.js";
  const RESIDUAL_DILATIONS = [1, 3, 9];
 +/**
@@ -622,7 +1081,7 @@ index e5f0e79..4490959 100644
  /**
   * Encode the Oobleck decoder as a list of dispatches.
   *
-@@ -14,16 +79,21 @@ const RESIDUAL_DILATIONS = [1, 3, 9];
+@@ -14,22 +81,30 @@ const RESIDUAL_DILATIONS = [1, 3, 9];
   *
   * Nothing is submitted and nothing is read back.
   */
@@ -642,12 +1101,22 @@ index e5f0e79..4490959 100644
 +            owned.push(buffer);
          return buffer;
      };
++    const conv = (buffers, shape) => fastKernelsEnabled("vae") && fastVaeConvOk(shape)
++        ? prepareVaeConv1dFast(cache, buffers, shape)
++        : prepareVaeConv1d(cache, buffers, shape);
 +    // Hand a finished activation back, once the op reading it is recorded.
 +    const release = (buffer) => pool?.give(buffer);
      // conv1: kernel 7, padding 3 — length preserving.
      const firstWidth = widths[0];
      let current = allocate(firstWidth, frames, "conv1");
-@@ -57,6 +127,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+     let currentChannels = firstWidth;
+     let currentFrames = frames;
+-    dispatches.push(prepareVaeConv1d(cache, {
++    dispatches.push(conv({
+         source: latent,
+         weight: weights.conv1.weight,
+         bias: weights.conv1.bias,
+@@ -57,6 +132,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
              beta: block.snake1.beta,
              result: activated,
          }, inWidth, currentFrames));
@@ -655,7 +1124,7 @@ index e5f0e79..4490959 100644
          const transposeShape = {
              inChannels: inWidth,
              outChannels: outWidth,
-@@ -86,6 +157,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+@@ -86,6 +162,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
                  ? {}
                  : { splitChannel: block.convT1.splitChannel }),
          }));
@@ -663,7 +1132,16 @@ index e5f0e79..4490959 100644
          current = upsampled;
          currentChannels = outWidth;
          currentFrames = upsampledFrames;
-@@ -123,6 +195,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+@@ -108,7 +185,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+             };
+             const innerFrames = conv1dOutputLength(convShape);
+             const convolved = allocate(outWidth, innerFrames, `${label}.conv1`);
+-            dispatches.push(prepareVaeConv1d(cache, {
++            dispatches.push(conv({
+                 source: first,
+                 weight: unit.conv1.weight,
+                 bias: unit.conv1.bias,
+@@ -123,6 +200,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
                  padding,
                  useBias: unit.conv1.useBias,
              }));
@@ -671,15 +1149,18 @@ index e5f0e79..4490959 100644
              const second = allocate(outWidth, innerFrames, `${label}.snake2`);
              dispatches.push(prepareSnake1d(cache, {
                  source: convolved,
-@@ -130,6 +203,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+@@ -130,8 +208,9 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
                  beta: unit.snake2.beta,
                  result: second,
              }, outWidth, innerFrames));
 +            release(convolved);
              const pointwise = allocate(outWidth, innerFrames, `${label}.conv2`);
-             dispatches.push(prepareVaeConv1d(cache, {
+-            dispatches.push(prepareVaeConv1d(cache, {
++            dispatches.push(conv({
                  source: second,
-@@ -147,6 +221,9 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+                 weight: unit.conv2.weight,
+                 bias: unit.conv2.bias,
+@@ -147,6 +226,9 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
              // The skip connection is centre-cropped when the kernel shortens.
              const summed = allocate(outWidth, innerFrames, `${label}.add`);
              dispatches.push(prepareCropAdd(cache, { skip: current, delta: pointwise, result: summed }, outWidth, currentFrames, innerFrames));
@@ -689,15 +1170,18 @@ index e5f0e79..4490959 100644
              current = summed;
              currentFrames = innerFrames;
          }
-@@ -158,6 +235,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+@@ -158,8 +240,9 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
          beta: weights.snake1.beta,
          result: activated,
      }, currentChannels, currentFrames));
 +    release(current);
      const output = allocate(config.audioChannels, currentFrames, "audio");
-     dispatches.push(prepareVaeConv1d(cache, {
+-    dispatches.push(prepareVaeConv1d(cache, {
++    dispatches.push(conv({
          source: activated,
-@@ -194,8 +272,12 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
+         weight: weights.conv2.weight,
+         bias: weights.conv2.bias,
+@@ -194,8 +277,12 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
      });
      let pcm;
      let totalSamples = 0;
@@ -710,7 +1194,7 @@ index e5f0e79..4490959 100644
          const windowFrames = tile.windowEnd - tile.windowStart;
          let window = latent;
          let ownedWindow;
-@@ -212,7 +294,7 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
+@@ -212,7 +299,7 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
              device.queue.submit([encoder.finish()]);
              window = ownedWindow;
          }
@@ -719,7 +1203,7 @@ index e5f0e79..4490959 100644
          try {
              submitDispatches(device, decoded.dispatches, "vae.decode");
              const bytes = await readBufferBytes(device, decoded.output, decoded.samples * audioChannels * 4);
-@@ -235,9 +317,16 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
+@@ -235,9 +322,16 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
              for (const dispatch of decoded.dispatches)
                  disposeDispatch(dispatch);
              for (const buffer of decoded.owned)

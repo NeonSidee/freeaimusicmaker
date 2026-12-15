@@ -46,6 +46,7 @@ interface EngineSwitches {
   __aceReference?: boolean;
   __aceResident?: { budgetBytes: number } | undefined;
   __aceVaeChunkFrames?: number | undefined;
+  __aceFastOff?: string | undefined;
 }
 const switches = globalThis as EngineSwitches;
 let appliedTuning = "";
@@ -56,7 +57,7 @@ let appliedTuning = "";
  * low:  keep only part of it; the rest is reloaded each step.
  */
 function applyTuning(tuning: Tuning) {
-  const key = `${tuning.tier}:${tuning.reference === true}`;
+  const key = `${tuning.tier}:${tuning.reference === true}:${tuning.fastOff ?? ""}`;
   if (key === appliedTuning) return;
   if (appliedTuning !== "") releaseKept();
   appliedTuning = key;
@@ -67,6 +68,7 @@ function applyTuning(tuning: Tuning) {
     return;
   }
   switches.__aceReference = false;
+  switches.__aceFastOff = tuning.fastOff;
   switches.__aceResident = {
     budgetBytes: tuning.tier === "high" ? Number.POSITIVE_INFINITY : tuning.tier === "mid" ? 4.5e9 : 1.3e9,
   };

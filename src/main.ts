@@ -438,7 +438,7 @@ function tuning(): Tuning {
   } catch {
     /* ignore a malformed override */
   }
-  return { tier: override.tier ?? memoryTier(), reference: override.reference ?? !FAST_ENGINE };
+  return { tier: override.tier ?? memoryTier(), reference: override.reference ?? !FAST_ENGINE, fastOff: override.fastOff };
 }
 
 // The AI stays loaded between songs so the next one starts at once. It is let
