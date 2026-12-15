@@ -97,10 +97,10 @@ index 336402b..ac34983 100644
              finally {
                  layer.dispose();
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js
-index 45a46bf..84e0efa 100644
+index 45a46bf..6a0e2eb 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js
-@@ -1,5 +1,59 @@
+@@ -1,5 +1,75 @@
  import { AceStepError, planContiguousReads, readAceDitCheckpointDescriptor, } from "../../core/dist/index.js";
  import { GpuWeightStore } from "./weights.js";
 +import { fastLinearShapeOk, markBf16Weight } from "./kernels/linear-fast.js";
@@ -111,6 +111,20 @@ index 45a46bf..84e0efa 100644
 + * step; residency pays that once. Layers beyond the budget keep streaming.
 + */
 +const residentByDevice = new WeakMap();
++/**
++ * Bytes of layers that do not fit on the GPU, kept in host memory so each
++ * sampling step re-uploads them instead of re-reading them from storage.
++ * Bounded by `globalThis.__aceResident.hostBytes`.
++ */
++const hostCache = new Map();
++let hostCacheBytes = 0;
++function keepInHost(key, payload) {
++    const limit = globalThis.__aceResident?.hostBytes ?? 0;
++    if (hostCacheBytes + payload.byteLength > limit)
++        return;
++    hostCache.set(key, payload);
++    hostCacheBytes += payload.byteLength;
++}
 +function residentState(device, id) {
 +    const config = globalThis.__aceResident;
 +    if (config === undefined || config === null || config === false)
@@ -155,12 +169,27 @@ index 45a46bf..84e0efa 100644
 +    for (const state of residentByDevice.get(device)?.values() ?? [])
 +        freed += releaseState(state);
 +    residentByDevice.delete(device);
++    hostCache.clear();
++    hostCacheBytes = 0;
 +    return freed;
 +}
  /**
   * Open a direct reader for official ACE DiT weights. It validates the entire
   * DiT schema once but loads layers independently, so a driver can keep only
-@@ -55,12 +109,25 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+@@ -49,18 +119,37 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+             for (const [path, group] of byPath) {
+                 for (const run of planContiguousReads(group, { maxRunBytes: maxFetchBytes })) {
+                     options.signal?.throwIfAborted();
+-                    const payload = await source.readRange(path, run.start, run.endExclusive, options.signal);
++                    const hostKey = `${source.id}|${path}|${run.start}|${run.endExclusive}`;
++                    let payload = hostCache.get(hostKey);
++                    if (payload === undefined) {
++                        payload = await source.readRange(path, run.start, run.endExclusive, options.signal);
++                        if (options.hostCache === true && payload.byteLength === run.endExclusive - run.start)
++                            keepInHost(hostKey, payload);
++                    }
+                     if (payload.byteLength !== run.endExclusive - run.start) {
+                         throw new AceStepError("INVALID_CHECKPOINT", `ACE DiT ${path} range ${run.start}..${run.endExclusive} returned ${payload.byteLength} bytes`);
                      }
                      for (const tensor of run.tensors) {
                          options.signal?.throwIfAborted();
@@ -192,7 +221,7 @@ index 45a46bf..84e0efa 100644
                          done += tensor.byteLength * (tensor.dtype === "BF16" ? 2 : 1);
                          options.onProgress?.(done, total, tensor.name);
                      }
-@@ -82,14 +149,43 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+@@ -82,14 +171,47 @@ export async function openAceDitWeightReader(device, source, options = {}) {
              throw error;
          }
      }
@@ -215,8 +244,12 @@ index 45a46bf..84e0efa 100644
 +            device.pushErrorScope("out-of-memory");
 +            let loaded;
 +            let failure;
++            // A layer the GPU budget has no room for will be loaded again next step.
++            const layerBytes = tensors.reduce((sum, tensor) => sum + tensor.byteLength, 0);
++            const budget = globalThis.__aceResident?.budgetBytes ?? Number.POSITIVE_INFINITY;
++            const willStream = state !== undefined && (state.full || state.bytes + layerBytes > budget);
 +            try {
-+                loaded = await upload(tensors, readOptions);
++                loaded = await upload(tensors, { ...readOptions, hostCache: willStream });
 +            }
 +            catch (error) {
 +                failure = error;
@@ -238,13 +271,12 @@ index 45a46bf..84e0efa 100644
              const p = `decoder.layers.${index}.`;
              const weights = {
                  selfAttnNorm: at(`${p}self_attn_norm.weight`),
-@@ -111,11 +207,21 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+@@ -111,11 +233,20 @@ export async function openAceDitWeightReader(device, source, options = {}) {
                  mlpUp: at(`${p}mlp.up_proj.weight`),
                  mlpDown: at(`${p}mlp.down_proj.weight`),
              };
 +            const scaleShiftTable = at(`${p}scale_shift_table`);
 +            if (state !== undefined && kept === undefined && !state.full) {
-+                const budget = globalThis.__aceResident?.budgetBytes ?? Number.POSITIVE_INFINITY;
 +                const bytes = store.byteLength;
 +                if (state.bytes + bytes <= budget) {
 +                    state.layers.set(index, { weights, scaleShiftTable, store, bytes, packed });
@@ -261,7 +293,7 @@ index 45a46bf..84e0efa 100644
                  dispose: () => {
                      if (disposed)
                          return;
-@@ -125,7 +231,11 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+@@ -125,7 +256,11 @@ export async function openAceDitWeightReader(device, source, options = {}) {
              };
          },
          loadModelHead: async (readOptions = {}) => {
@@ -274,7 +306,7 @@ index 45a46bf..84e0efa 100644
              const time = (name) => {
                  const p = `decoder.${name}.`;
                  return {
-@@ -149,6 +259,15 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+@@ -149,6 +284,15 @@ export async function openAceDitWeightReader(device, source, options = {}) {
                  normOut: at("decoder.norm_out.weight"),
                  scaleShiftTable: at("decoder.scale_shift_table"),
              };
@@ -290,7 +322,7 @@ index 45a46bf..84e0efa 100644
              let disposed = false;
              return {
                  weights,
-@@ -161,5 +280,6 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+@@ -161,5 +305,6 @@ export async function openAceDitWeightReader(device, source, options = {}) {
              };
          },
      };

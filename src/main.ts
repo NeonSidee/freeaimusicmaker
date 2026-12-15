@@ -492,6 +492,8 @@ function tuning(): Tuning {
   testing = Object.keys(override).length > 0; // a test run must not change what this browser remembers
   return {
     tier: override.tier ?? memoryTier(),
+    // With plenty of ordinary memory, model parts that don't fit on the graphics card wait there
+    hostBytes: override.hostBytes ?? (((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 0) >= 16 ? 3e9 : 0),
     reference: override.reference ?? (!FAST_ENGINE || referenceEngineRemembered()),
     fastOff: override.fastOff,
     simulate: override.simulate,

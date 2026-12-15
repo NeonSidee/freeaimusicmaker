@@ -46,7 +46,7 @@ let currentJob: Job | undefined;
 // ---- speed tuning: what the engine keeps on the graphics card ----
 interface EngineSwitches {
   __aceReference?: boolean;
-  __aceResident?: { budgetBytes: number; condition: boolean } | undefined;
+  __aceResident?: { budgetBytes: number; condition: boolean; hostBytes: number } | undefined;
   __aceVaeChunkFrames?: number | undefined;
   __aceFastOff?: string | undefined;
 }
@@ -61,7 +61,7 @@ let appliedTuning = "";
  *   low   part of the main model; the rest reloads each step
  */
 function applyTuning(tuning: Tuning, model: ModelId) {
-  const key = `${tuning.tier}:${tuning.reference === true}:${tuning.fastOff ?? ""}:${model}`;
+  const key = `${tuning.tier}:${tuning.reference === true}:${tuning.fastOff ?? ""}:${model}:${tuning.hostBytes ?? 0}`;
   if (key === appliedTuning) return;
   if (appliedTuning !== "") releaseKept();
   appliedTuning = key;
@@ -83,6 +83,7 @@ function applyTuning(tuning: Tuning, model: ModelId) {
   switches.__aceResident = {
     budgetBytes: budgets[tuning.tier],
     condition: tuning.tier === "max" || (tuning.tier === "high" && !large),
+    hostBytes: tuning.hostBytes ?? 0,
   };
   // Longer windows waste less on overlap but need more scratch memory
   switches.__aceVaeChunkFrames = tuning.tier === "max" ? 128 : tuning.tier === "low" ? 32 : 64;

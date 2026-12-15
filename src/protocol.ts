@@ -19,6 +19,8 @@ export type MemoryTier = "max" | "high" | "mid" | "low";
 
 export interface Tuning {
   readonly tier: MemoryTier;
+  /** Ordinary memory the engine may use to avoid re-reading model parts from disk. */
+  readonly hostBytes?: number | undefined;
   /** Run the engine's original slow path, to compare results when tuning. */
   readonly reference?: boolean | undefined;
   /** Fast kernels to hold back, e.g. "attention,vae". For tracking down a difference. */
