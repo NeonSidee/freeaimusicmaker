@@ -1349,3 +1349,42 @@ input[type="range"]::-moz-range-thumb {
 .song .actions .song-btn.delete:hover {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
+
+/* Skip buttons under the seek bar */
+.player-wrap {
+  display: grid;
+  gap: 6px;
+}
+.skips {
+  display: flex;
+  justify-content: space-between;
+  /* start under the seek bar, end under it too */
+  margin-left: 52px;
+  margin-right: 0;
+}
+.skip-group {
+  display: flex;
+  gap: 4px;
+}
+.seek-skip {
+  font: 600 12px/1 var(--ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 9px;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.seek-skip:hover {
+  color: var(--link);
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+/* A dotted rule between the player and the song's actions */
+.song .actions {
+  border-top: 1.5px dashed var(--line-strong);
+  padding-top: 10px;
+}

@@ -922,7 +922,34 @@ function createPlayer(src: string, duration: number, title: string): { wrap: HTM
   });
 
   wrap.append(button, seek, time);
-  return { wrap, audio };
+
+  // Skip back and forward, lined up under the seek bar
+  const skips = document.createElement("div");
+  skips.className = "skips";
+  const skip = (seconds: number) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "seek-skip";
+    b.textContent = `${seconds < 0 ? "−" : "+"}${Math.abs(seconds)}s`;
+    b.setAttribute("aria-label", `${seconds < 0 ? "Back" : "Forward"} ${Math.abs(seconds)} seconds`);
+    b.addEventListener("click", () => {
+      audio.currentTime = Math.min(Math.max(0, audio.currentTime + seconds), Math.max(0, total() - 0.05));
+      paint();
+    });
+    return b;
+  };
+  const back = document.createElement("div");
+  back.className = "skip-group";
+  back.append(skip(-15), skip(-10), skip(-5));
+  const forward = document.createElement("div");
+  forward.className = "skip-group";
+  forward.append(skip(5), skip(10), skip(15));
+  skips.append(back, forward);
+
+  const outer = document.createElement("div");
+  outer.className = "player-wrap";
+  outer.append(wrap, skips);
+  return { wrap: outer, audio };
 }
 
 // Light / dark switch, remembered in this browser
