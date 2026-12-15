@@ -383,11 +383,11 @@ function onWorkerMessage(message: FromWorker) {
   }
   if (message.type === "deviceLost") return; // only sent while idle; the next song starts clean
   if (message.type === "tier") {
-    rememberTier(message.tier);
+    if (!testing) rememberTier(message.tier);
     return;
   }
   if (message.type === "engine") {
-    rememberReferenceEngine(message.reason);
+    if (!testing) rememberReferenceEngine(message.reason);
     return;
   }
   if (!activeJob || message.jobId !== activeJob.id) return;
@@ -476,6 +476,8 @@ function rememberReferenceEngine(reason: string) {
   }
 }
 
+let testing = false;
+
 /** Engine settings for this computer. `songgen:tuning` in localStorage overrides them when testing. */
 function tuning(): Tuning {
   let override: Partial<Tuning> = {};
@@ -487,10 +489,12 @@ function tuning(): Tuning {
   } catch {
     /* ignore a malformed override */
   }
+  testing = Object.keys(override).length > 0; // a test run must not change what this browser remembers
   return {
     tier: override.tier ?? memoryTier(),
     reference: override.reference ?? (!FAST_ENGINE || referenceEngineRemembered()),
     fastOff: override.fastOff,
+    simulate: override.simulate,
   };
 }
 

@@ -293,6 +293,7 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
 
   let tier: MemoryTier = tuning.tier;
   let reference = tuning.reference === true;
+  let attempts = 0;
   const restart = () => {
     resetGpu();
     job.lost = false;
@@ -302,6 +303,12 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
     for (;;) {
       try {
         applyTuning({ ...tuning, tier, reference }, settings.model);
+        if (tuning.simulate && attempts === 0) {
+          attempts += 1;
+          await getEngine(settings.model);
+          throw tuning.simulate === "memory" ? new Error("out of memory (simulated)") : new FastPathError("simulated");
+        }
+        attempts += 1;
         await generateOnce(job, settings, seed, reference);
         return;
       } catch (error) {
