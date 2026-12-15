@@ -647,6 +647,11 @@ function renderProgress(stage: string, completed: number, total: number) {
     report("sampling", sampling.from, sampling.to, (stepNo - 1) * layers + completed, steps * layers);
     return;
   }
+  if (stage === "downloads.done") {
+    setupFinished = true;
+    setupEl.hidden = true;
+    return;
+  }
   const known = STAGES[stage];
   if (!known) return; // internal stage names never reach the page
   stageEl.textContent = `${prefix}${known.label}`;

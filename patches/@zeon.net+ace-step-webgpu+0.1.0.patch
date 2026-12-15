@@ -1336,7 +1336,7 @@ index a23d7aa..9798de6 100644
  //# sourceMappingURL=text-condition-pipeline.js.map
 \ No newline at end of file
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
-index 0718412..9c701cd 100644
+index 0718412..3645b71 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
 @@ -1,14 +1,16 @@
@@ -1384,7 +1384,7 @@ index 0718412..9c701cd 100644
      const owned = [];
      const store = (values, label) => {
          const buffer = createStorageBuffer(device, values, label);
-@@ -280,16 +286,18 @@ export async function generateTextToMusic(device, sources, input) {
+@@ -280,16 +286,20 @@ export async function generateTextToMusic(device, sources, input) {
          owned.length = 0;
          input.signal?.throwIfAborted();
          progress?.("vae", 0, 1);
@@ -1393,6 +1393,8 @@ index 0718412..9c701cd 100644
              ...(input.signal === undefined ? {} : { signal: input.signal }),
          });
 +        globalThis.__prof?.("vae.load", performance.now() - __tv);
++        // Every model file is loaded by now: nothing more to download.
++        progress?.("downloads.done", 1, 1);
          try {
              if (vae.descriptor.config.inputChannels !== config.latentChannels ||
                  vae.descriptor.config.audioChannels !== 2) {
@@ -1404,7 +1406,7 @@ index 0718412..9c701cd 100644
              progress?.("vae", 1, 1);
              return {
                  pcm: decoded.pcm,
-@@ -314,4 +322,35 @@ export async function generateTextToMusic(device, sources, input) {
+@@ -314,4 +324,35 @@ export async function generateTextToMusic(device, sources, input) {
          cache.clear();
      }
  }
