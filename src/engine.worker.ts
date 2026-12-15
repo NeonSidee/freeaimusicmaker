@@ -1,0 +1,217 @@
+/// <reference lib="webworker" />
+// Runs ACE-Step on the visitor's GPU, off the main thread so the page stays responsive.
+import { AceStepWebGpu, requestAceDevice, type AceDeviceContext } from "@zeon.net/ace-step-webgpu";
+import {
+  CachedModelSource,
+  huggingFaceSource,
+  turboSchedule,
+  type ModelFileInfo,
+  type ModelSource,
+} from "@zeon.net/ace-step-webgpu/core";
+import { BrowserCacheStorage } from "./cache";
+import {
+  BUNDLE_REPO,
+  BUNDLE_REVISION,
+  XL_TURBO_REPO,
+  XL_TURBO_REVISION,
+  type ModelId,
+} from "./models";
+import type { FromWorker, SongSettings, ToWorker } from "./protocol";
+
+declare const self: DedicatedWorkerGlobalScope;
+
+const post = (message: FromWorker) => self.postMessage(message);
+const cacheStorage = new BrowserCacheStorage();
+
+let context: AceDeviceContext | undefined;
+let engine: AceStepWebGpu | undefined;
+let engineModel: ModelId | undefined;
+let currentJob: { id: string; controller: AbortController } | undefined;
+
+/** Counts bytes that actually come over the network (cache hits never reach it). */
+class CountingSource implements ModelSource {
+  readonly id: string;
+  constructor(
+    private readonly inner: ModelSource,
+    private readonly onBytes: (bytes: number) => void,
+  ) {
+    this.id = inner.id;
+  }
+  readText(path: string, signal?: AbortSignal) {
+    return this.inner.readText(path, signal);
+  }
+  readJson(path: string, signal?: AbortSignal) {
+    return this.inner.readJson(path, signal);
+  }
+  async readRange(path: string, start: number, end: number, signal?: AbortSignal) {
+    const data = await this.inner.readRange(path, start, end, signal);
+    this.onBytes(data.byteLength);
+    return data;
+  }
+  stat(path: string, signal?: AbortSignal): Promise<ModelFileInfo> {
+    return this.inner.stat(path, signal);
+  }
+}
+
+let networkBytes = 0;
+let reportBytes: (() => void) | undefined;
+
+function source(ref: Parameters<typeof huggingFaceSource>[0]): ModelSource {
+  const counted = new CountingSource(huggingFaceSource(ref), (bytes) => {
+    networkBytes += bytes;
+    reportBytes?.();
+  });
+  return new CachedModelSource(counted, { cache: cacheStorage });
+}
+
+function sourcesFor(model: ModelId) {
+  const bundle = { repo: BUNDLE_REPO, revision: BUNDLE_REVISION };
+  return {
+    qwen: source({ ...bundle, subdirectory: "Qwen3-Embedding-0.6B" }),
+    vae: source({ ...bundle, subdirectory: "vae" }),
+    ace:
+      model === "hq"
+        ? source({ repo: XL_TURBO_REPO, revision: XL_TURBO_REVISION })
+        : source({ ...bundle, subdirectory: "acestep-v15-turbo" }),
+  };
+}
+
+async function getEngine(model: ModelId): Promise<AceStepWebGpu> {
+  if (!context) {
+    context = await requestAceDevice({
+      powerPreference: "high-performance",
+      label: "song-generator",
+      requiredLimits: (limits) => ({
+        maxBufferSize: limits.maxBufferSize,
+        maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
+      }),
+      onUncapturedError: (error) => console.error("GPU error:", error.message),
+    });
+    const lostContext = context;
+    void lostContext.lost.then((info) => {
+      if (context !== lostContext) return;
+      engine = undefined;
+      engineModel = undefined;
+      context = undefined;
+      post({ type: "deviceLost", message: info.message || "The graphics card was reset." });
+    });
+  }
+  if (engine && engineModel === model) return engine;
+  engine?.dispose();
+  engine = await AceStepWebGpu.create({ device: context.device, sources: sourcesFor(model) });
+  engineModel = model;
+  return engine;
+}
+
+function lyricsFor(settings: SongSettings): string {
+  const text = settings.lyrics.trim();
+  return settings.instrumental || text === "" ? "[Instrumental]" : text;
+}
+
+async function generate(jobId: string, settings: SongSettings, seed: number) {
+  const controller = new AbortController();
+  currentJob = { id: jobId, controller };
+  networkBytes = 0;
+  let lastReport = 0;
+  reportBytes = () => {
+    const now = performance.now();
+    if (now - lastReport < 200) return;
+    lastReport = now;
+    post({ type: "download", jobId, loadedBytes: networkBytes });
+  };
+
+  try {
+    post({ type: "stage", jobId, stage: "starting", completed: 0, total: 1 });
+    const ace = await getEngine(settings.model);
+    const instrumental = lyricsFor(settings) === "[Instrumental]";
+    const result = await ace.generate({
+      prompt: settings.style.trim() || "Catchy modern pop song",
+      lyrics: lyricsFor(settings),
+      durationSeconds: settings.durationSeconds,
+      seed,
+      language: instrumental ? undefined : settings.language,
+      bpm: settings.bpm,
+      keyscale: settings.keyscale,
+      schedule: settings.fast ? turboSchedule({ inferSteps: 4 }) : undefined,
+      signal: controller.signal,
+      onProgress: (stage, completed, total) => {
+        post({ type: "stage", jobId, stage, completed, total });
+      },
+    });
+    post({ type: "download", jobId, loadedBytes: networkBytes });
+    post({ type: "stage", jobId, stage: "encoding mp3", completed: 0, total: 1 });
+    const wav = result.toBlob(16);
+    const mp3 = await encodeMp3(result.pcm, result.samplesPerChannel, result.sampleRate);
+    post({ type: "done", jobId, seed: result.seed, durationSeconds: result.durationSeconds, wav, mp3 });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      post({ type: "cancelled", jobId });
+    } else {
+      console.error(error);
+      post({ type: "error", jobId, message: friendlyError(error, settings) });
+    }
+  } finally {
+    reportBytes = undefined;
+    if (currentJob?.id === jobId) currentJob = undefined;
+  }
+}
+
+function friendlyError(error: unknown, settings: SongSettings): string {
+  const text = error instanceof Error ? error.message : String(error);
+  if (/out of memory|allocation|OOM|exceeds/i.test(text)) {
+    return settings.model === "hq"
+      ? "Your computer ran out of room for this song. Switch Quality to Standard or pick a shorter length."
+      : "Your computer ran out of room for this song. Pick a shorter length, close other tabs and games, then try again.";
+  }
+  if (/fetch|network|Failed to load|ModelSource|status 5\d\d/i.test(text)) {
+    return "The setup download was interrupted. Check your connection and press Make my song again. Finished parts are kept.";
+  }
+  if (/WebGPU|adapter|requestDevice/i.test(text)) {
+    return "This browser couldn't get ready to make songs. Use Chrome or Edge on a computer with hardware acceleration turned on.";
+  }
+  return `Something went wrong while making the song: ${text}`;
+}
+
+async function encodeMp3(pcm: Float32Array, samples: number, sampleRate: number): Promise<Blob> {
+  const { Mp3Encoder } = await import("@breezystack/lamejs");
+  const encoder = new Mp3Encoder(2, sampleRate, 192);
+  const block = 1152 * 20;
+  const left = new Int16Array(block);
+  const right = new Int16Array(block);
+  const parts: BlobPart[] = [];
+  const toInt16 = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+  for (let offset = 0; offset < samples; offset += block) {
+    const n = Math.min(block, samples - offset);
+    for (let i = 0; i < n; i++) {
+      left[i] = toInt16(pcm[offset + i]!);
+      right[i] = toInt16(pcm[samples + offset + i]!);
+    }
+    const chunk = encoder.encodeBuffer(left.subarray(0, n), right.subarray(0, n));
+    if (chunk.length) parts.push(chunk.slice());
+  }
+  const tail = encoder.flush();
+  if (tail.length) parts.push(tail.slice());
+  return new Blob(parts, { type: "audio/mpeg" });
+}
+
+self.onmessage = (event: MessageEvent<ToWorker>) => {
+  const message = event.data;
+  switch (message.type) {
+    case "generate":
+      void generate(message.jobId, message.settings, message.seed);
+      break;
+    case "cancel":
+      currentJob?.controller.abort();
+      break;
+    case "clearCache":
+      void cacheStorage.clear().then(() => post({ type: "cacheCleared" }));
+      break;
+    case "release":
+      engine?.dispose();
+      context?.destroy();
+      engine = undefined;
+      engineModel = undefined;
+      context = undefined;
+      break;
+  }
+};

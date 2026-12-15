@@ -1,0 +1,77 @@
+// Songs are kept in this browser (IndexedDB) so a refresh doesn't lose them.
+import type { SongSettings } from "./protocol";
+
+export interface SavedSong {
+  readonly id: string;
+  readonly createdAt: number;
+  readonly title: string;
+  readonly settings: SongSettings;
+  readonly seed: number;
+  readonly durationSeconds: number;
+  readonly wav: Blob;
+  readonly mp3: Blob;
+}
+
+const DB_NAME = "songgen";
+const STORE = "songs";
+const MAX_SONGS = 30;
+
+function open(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(STORE, { keyPath: "id" }).createIndex("createdAt", "createdAt");
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function run<T>(mode: IDBTransactionMode, body: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return open().then(
+    (db) =>
+      new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(STORE, mode);
+        const request = body(tx.objectStore(STORE));
+        tx.oncomplete = () => {
+          db.close();
+          resolve(request.result);
+        };
+        tx.onerror = () => reject(tx.error);
+      }),
+  );
+}
+
+export async function listSongs(): Promise<SavedSong[]> {
+  try {
+    const songs = await run<SavedSong[]>("readonly", (s) => s.getAll() as IDBRequest<SavedSong[]>);
+    return songs.sort((a, b) => b.createdAt - a.createdAt);
+  } catch {
+    return [];
+  }
+}
+
+export async function saveSong(song: SavedSong): Promise<void> {
+  try {
+    await run("readwrite", (s) => s.put(song));
+    const all = await listSongs();
+    for (const old of all.slice(MAX_SONGS)) await deleteSong(old.id);
+  } catch (error) {
+    console.warn("Could not save song to history", error);
+  }
+}
+
+export async function deleteSong(id: string): Promise<void> {
+  await run("readwrite", (s) => s.delete(id));
+}
+
+export function titleFor(settings: SongSettings): string {
+  const firstLine = settings.instrumental
+    ? ""
+    : settings.lyrics
+        .split("\n")
+        .map((l) => l.trim())
+        .find((l) => l && !/^\[.*\]$/.test(l));
+  const base = firstLine || settings.style.trim() || "Untitled song";
+  return base.length > 48 ? `${base.slice(0, 47).trimEnd()}…` : base;
+}

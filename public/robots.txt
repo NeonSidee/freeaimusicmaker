@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://freeaimusicmaker.com/sitemap.xml

@@ -1,0 +1,47 @@
+# Free AI Music Maker (freeaimusicmaker.com)
+
+A free AI song generator that runs ACE-Step 1.5 on the visitor's own graphics card through WebGPU. There is no backend: the site is static files, and the model weights download straight from Hugging Face into the visitor's browser, where they are cached.
+
+## Run it on your computer
+
+Needs Node 22 or newer.
+
+```sh
+npm install
+npm run dev
+```
+
+Open http://localhost:5173 in Chrome or Edge. The first song downloads about 6 GB of model files (once).
+
+## Put it online for free (Cloudflare Pages)
+
+Cloudflare Pages serves static sites free with unlimited bandwidth, which is all this site needs.
+
+1. Push this folder to a new GitHub repository.
+2. In the Cloudflare dashboard, open Workers & Pages, create a Pages project and connect that repository.
+3. Build settings: build command `npm run build`, output directory `dist`. Node 22 is picked up from `.node-version`.
+4. Deploy. You get a free `<project>.pages.dev` address straight away.
+
+Every push to the repository redeploys the site.
+
+## Domain
+
+The site lives at https://freeaimusicmaker.com, added as a custom domain on the Cloudflare Pages project.
+
+## How it is built
+
+- `src/engine.worker.ts` runs the model in a Web Worker using `@zeon.net/ace-step-webgpu` (MIT), keeps downloads in Cache Storage, and encodes MP3 with lamejs.
+- `src/main.ts` is the page: graphics card check, lyric and sound inputs, progress meter, and the song list.
+- `src/history.ts` keeps finished songs in IndexedDB (last 30).
+- `src/models.ts` pins the exact model revisions on Hugging Face.
+
+Model choices:
+- Standard: ACE-Step 1.5 Turbo 2B, about 6 GB download, 4 GB+ graphics memory.
+- High quality: ACE-Step 1.5 XL Turbo 4B, about 10 GB download, 12 GB+ graphics memory.
+
+## Credits and licences
+
+- ACE-Step 1.5 model: MIT.
+- ACE-Step WebGPU runtime (zeon-net): MIT.
+- lamejs MP3 encoder: LGPL-3.0, loaded as its own unmodified file.
+- Fonts: Bricolage Grotesque and Instrument Sans, SIL Open Font License, self-hosted.

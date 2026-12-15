@@ -1,0 +1,36 @@
+// Which checkpoints the site offers. Revisions are pinned so a cached
+// download is never mixed with files from a newer upload.
+
+export type ModelId = "standard" | "hq";
+
+export interface ModelInfo {
+  readonly id: ModelId;
+  readonly name: string;
+  readonly detail: string;
+  /** Rough first-time download, for the progress bar and the notice. */
+  readonly approxBytes: number;
+}
+
+export const MODELS: Record<ModelId, ModelInfo> = {
+  standard: {
+    id: "standard",
+    name: "Standard",
+    detail: "Fast, and works on most gaming laptops and newer Macs.",
+    approxBytes: 6.0e9,
+  },
+  hq: {
+    id: "hq",
+    name: "High quality",
+    detail: "Richer sound. Needs a powerful graphics card (12 GB or more) and a bigger first-time setup.",
+    approxBytes: 10.5e9,
+  },
+};
+
+export const BUNDLE_REPO = "ACE-Step/Ace-Step1.5";
+export const BUNDLE_REVISION = "19671f406d603126926c1b7e2adc169acbcade22";
+export const XL_TURBO_REPO = "ACE-Step/acestep-v15-xl-turbo";
+export const XL_TURBO_REVISION = "d4a0b288b83ebb7e25a8c0b32c573c22e134e8ee";
+
+export function formatGb(bytes: number): string {
+  return `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1)} GB`;
+}
