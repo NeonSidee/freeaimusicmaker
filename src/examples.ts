@@ -1,5 +1,4 @@
 // Examples for the "Try an example" button. All lyrics are original.
-// An empty `lyrics` makes an instrumental.
 
 export interface Example {
   readonly style: string;
@@ -23,8 +22,9 @@ export const EXAMPLES: readonly Example[] = [
       "[Verse]\nMonday morning and the alarm won't quit\nBoss wants a meeting and I'm over it\nPacked my bag with a toothbrush and a dream\nNothing is ever quite as bad as it seems\n\n[Chorus]\nHey hey, we're not going back\nBurn the to-do list, pick up the slack\nHey hey, we're out of the door\nWe don't work Mondays anymore",
   },
   {
-    style: "Chill lo-fi hip hop, dusty vinyl crackle, mellow jazz piano, soft boom bap drums, rainy evening",
-    lyrics: "",
+    style: "Chill lo-fi hip hop, dusty vinyl crackle, mellow jazz piano, soft boom bap drums, relaxed male vocals",
+    lyrics:
+      "[Verse]\nRain on the window, tea going cold\nPages of notes that I never fold\nThe kettle's humming a song of its own\nSunday feels better when I'm home alone\n\n[Chorus]\nSlow it down, slow it down\nNo one's waiting around\nLet the raindrops keep the time\nEverything is gonna be fine",
   },
   {
     style: "Happy birthday pop song, bright ukulele, hand claps, cheerful group vocals, party feel",
@@ -47,8 +47,9 @@ export const EXAMPLES: readonly Example[] = [
       "[Verse]\nStarted from the bottom with a notebook and a plan\nEverybody doubted, now they wanna shake my hand\nLate nights, cold coffee, writing every line\nTold 'em I'd be patient, now it's finally my time\n\n[Chorus]\nWatch me move, watch me glow\nEvery step, they wanna know\nWatch me move, can't slow down\nI'm the talk of the whole town",
   },
   {
-    style: "Epic cinematic orchestral, soaring strings, French horns, thundering taiko drums, heroic build",
-    lyrics: "",
+    style: "Epic cinematic orchestral pop, soaring strings, thundering drums, powerful female vocals, heroic build",
+    lyrics:
+      "[Verse]\nAcross the mountains and the frozen sea\nI hear the echo of who I'm meant to be\nThe fire's burning where the shadows fall\nI'll answer when the morning calls\n\n[Chorus]\nWe will rise above the storm\nHearts of iron, spirits warm\nWhen the world is torn apart\nWe will carry every heart",
   },
   {
     style: "Dreamy bedroom pop, hazy guitars, soft drum machine, breathy female vocals, nostalgic",
@@ -66,8 +67,9 @@ export const EXAMPLES: readonly Example[] = [
       "[Verse]\nWe planted a tree when the river was wide\nCarved our names in the bark on the riverside\nNow the branches are tall and the river is thin\nBut I still hear you laughing in the wind\n\n[Chorus]\nGrow, little tree, grow\nHold what we used to know\nWhen the seasons turn and the cold winds blow\nGrow, little tree, grow",
   },
   {
-    style: "Synthwave, retro 80s synths, gated reverb drums, driving bassline, night drive",
-    lyrics: "",
+    style: "Synthwave, retro 80s synths, gated reverb drums, driving bassline, dreamy male vocals",
+    lyrics:
+      "[Verse]\nNeon signs on an empty street\nChrome and thunder underneath my feet\nThe dashboard glows like a distant star\nI don't care where the endings are\n\n[Chorus]\nDriving through the midnight\nChasing down the city light\nTurn it up and hold on tight\nWe're driving through the midnight",
   },
   {
     style: "Powerful rock anthem, crunchy guitars, big drums, raspy male vocals, stadium chorus",
@@ -105,8 +107,9 @@ export const EXAMPLES: readonly Example[] = [
       "[Verse]\nIron sky and a burning sun\nThe battle's over before it's begun\nWe ride the thunder, we break the chains\nNothing but fire running through our veins\n\n[Chorus]\nRise up, rise up\nStand against the storm\nRise up, rise up\nWe were made for war",
   },
   {
-    style: "Calm ambient, soft pads, gentle piano notes, slow evolving textures, meditation and sleep",
-    lyrics: "",
+    style: "Calm dreamy ambient pop, soft pads, gentle piano, whispery female vocals, slow and peaceful",
+    lyrics:
+      "[Verse]\nClose your eyes, the day is done\nThe moon is taking over from the sun\nBreathe in slow and let it go\nThe quiet knows what you need to know\n\n[Chorus]\nDrift away, drift away\nLike a cloud at the end of the day\nSoft and slow, let it be\nFloat away, float with me",
   },
   {
     style: "Gospel-inspired soul, Hammond organ, choir backing vocals, hand claps, uplifting",
