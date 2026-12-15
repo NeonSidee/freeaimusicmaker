@@ -32,6 +32,7 @@ const songList = $<HTMLOListElement>("song-list");
 const songsEmpty = $<HTMLParagraphElement>("songs-empty");
 const songsSection = $<HTMLElement>("songs-section");
 const cacheSizeEl = $<HTMLSpanElement>("cache-size");
+const storageLineEl = $<HTMLParagraphElement>("storage-line");
 
 const LANGUAGES: [string, string][] = [
   ["en", "English"], ["es", "Spanish"], ["pt", "Portuguese"], ["fr", "French"], ["de", "German"],
@@ -215,9 +216,12 @@ function setPill(_state: string, _text: string) {}
 async function updateStorage() {
   try {
     const { usage } = await navigator.storage.estimate();
-    cacheSizeEl.textContent = usage ? formatGb(usage) : "none";
+    // Only worth mentioning once the AI itself is stored (songs alone are tiny)
+    const saved = (usage ?? 0) > 200 * 1024 * 1024;
+    cacheSizeEl.textContent = saved ? formatGb(usage!) : "";
+    storageLineEl.hidden = !saved;
   } catch {
-    cacheSizeEl.textContent = "unknown";
+    storageLineEl.hidden = true;
   }
 }
 
