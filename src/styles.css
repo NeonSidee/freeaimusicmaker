@@ -1384,7 +1384,7 @@ input[type="range"]::-moz-range-thumb {
   height: 20px;
 }
 .player {
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr auto auto;
 }
 .seek-skip {
   position: relative;
@@ -1491,4 +1491,77 @@ input[type="range"]::-moz-range-thumb {
 }
 .show-more[hidden] {
   display: none;
+}
+
+/* Volume: a speaker button with an upright slider that appears on hover */
+.volume {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.volume-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.volume-btn svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.volume-btn:hover {
+  color: var(--link);
+}
+.volume-pop {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  /* the bottom padding bridges the gap, so the pointer can travel up to it */
+  padding: 0 0 8px;
+  transform: translateX(-50%);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease, visibility 120ms;
+  z-index: 5;
+}
+.volume:hover .volume-pop,
+.volume:focus-within .volume-pop {
+  opacity: 1;
+  visibility: visible;
+}
+
+.volume-pop::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 8px;
+  background: var(--field);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  z-index: -1;
+}
+.volume-pop {
+  width: 40px;
+  height: 138px;
+}
+/* turned upright: rotated about its top-left corner, it spans 10-120px of the box */
+.volume-pop input[type="range"] {
+  width: 110px;
+  margin: 0;
+  position: absolute;
+  left: 10px;
+  top: 120px;
+  transform: rotate(-90deg);
+  transform-origin: 0 0;
 }

@@ -964,12 +964,83 @@ function createPlayer(src: string, duration: number, title: string): { wrap: HTM
   const transport = document.createElement("div");
   transport.className = "transport";
   transport.append(skip(-15), skip(-10), skip(-5), button, skip(5), skip(10), skip(15));
-  wrap.append(seek, time);
+  wrap.append(seek, time, volumeControl(audio));
 
   const outer = document.createElement("div");
   outer.className = "player-wrap";
   outer.append(transport, wrap);
   return { wrap: outer, audio };
+}
+
+// ---------- volume: one setting shared by every song, remembered ----------
+
+const VOLUME_KEY = "songgen:volume";
+let volume = 1;
+let muted = false;
+try {
+  const saved = JSON.parse(localStorage.getItem(VOLUME_KEY) ?? "null") as { volume: number; muted: boolean } | null;
+  if (saved) {
+    volume = Math.min(1, Math.max(0, saved.volume));
+    muted = saved.muted === true;
+  }
+} catch {
+  /* defaults */
+}
+const volumeListeners = new Set<() => void>();
+function setVolume(next: number, nextMuted: boolean) {
+  volume = Math.min(1, Math.max(0, next));
+  muted = nextMuted;
+  try {
+    localStorage.setItem(VOLUME_KEY, JSON.stringify({ volume, muted }));
+  } catch {
+    /* not remembered */
+  }
+  for (const listener of volumeListeners) listener();
+}
+
+const SPEAKER = (level: number) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>${
+    level === 0
+      ? '<path d="M16 9.5l5 5M21 9.5l-5 5"/>'
+      : `<path d="M15.5 9a4 4 0 0 1 0 6"/>${level > 0.5 ? '<path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/>' : ""}`
+  }</svg>`;
+
+/** A speaker button; hovering (or focusing) it shows an upright slider above. */
+function volumeControl(audio: HTMLAudioElement): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "volume";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "volume-btn";
+  const pop = document.createElement("div");
+  pop.className = "volume-pop";
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.min = "0";
+  slider.max = "100";
+  slider.setAttribute("aria-label", "Volume");
+  pop.append(slider);
+  wrap.append(pop, button);
+
+  const paint = () => {
+    const level = muted ? 0 : volume;
+    audio.volume = volume;
+    audio.muted = muted;
+    slider.value = String(Math.round(level * 100));
+    slider.style.setProperty("--p", `${level * 100}%`);
+    button.innerHTML = SPEAKER(level);
+    const label = level === 0 ? "Unmute" : "Mute";
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  };
+  paint();
+  volumeListeners.add(paint);
+  button.addEventListener("click", () => {
+    if (muted || volume === 0) setVolume(volume === 0 ? 0.8 : volume, false);
+    else setVolume(volume, true);
+  });
+  slider.addEventListener("input", () => setVolume(Number(slider.value) / 100, false));
+  return wrap;
 }
 
 // Light / dark switch, remembered in this browser
