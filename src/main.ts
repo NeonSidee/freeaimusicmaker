@@ -785,7 +785,7 @@ function buildSong(song: SavedSong): SongNode {
   const actions = document.createElement("div");
   actions.className = "actions";
   const name = `${slug(song.title)}-${song.seed}`;
-  const mp3Button = iconButton(DOWNLOAD_ICON, "MP3", "Download MP3", () => {
+  const mp3Button = iconButton(fileIcon("MP3"), "", "Download MP3", () => {
     if (mp3Button.disabled) return;
     mp3Button.disabled = true;
     makeMp3(song)
@@ -795,19 +795,22 @@ function buildSong(song: SavedSong): SongNode {
         mp3Button.disabled = false;
       });
   });
-  const wavButton = iconButton(DOWNLOAD_ICON, "WAV", "Download WAV (best quality)", () => saveFile(song.wav, `${name}.wav`));
+  const wavButton = iconButton(fileIcon("WAV"), "", "Download WAV (best quality)", () => saveFile(song.wav, `${name}.wav`));
   const againButton = iconButton(AGAIN_ICON, "", "Make another version", () =>
     startJobs([{ id: crypto.randomUUID(), settings: song.settings, seed: randomSeed(), versionLabel: "" }]),
   );
   const deleteButton = iconButton(TRASH_ICON, "", "Delete", () => void deleteSong(song.id).then(() => renderSongs()));
   deleteButton.classList.add("delete");
+  againButton.classList.add("push-right");
   actions.append(mp3Button, wavButton, againButton, deleteButton);
 
   li.append(info, player, actions);
   return { li, audio, urls: [wavUrl] };
 }
 
-const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>';
+// File icons: a page with a folded corner, the format written on it
+const fileIcon = (format: string) =>
+  `<svg viewBox="0 0 28 32" aria-hidden="true" class="file-icon"><path class="page" d="M5 2.5h12.5L24 9v19a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 3.5 28V4A1.5 1.5 0 0 1 5 2.5z"/><path class="fold" d="M17.5 2.5V9H24"/><rect class="tag" x="1" y="15" width="22" height="10" rx="2"/><text x="12" y="22.6" text-anchor="middle">${format}</text></svg>`;
 const AGAIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"/></svg>';
 const TRASH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>';
 
@@ -815,7 +818,7 @@ const TRASH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14
 function iconButton(icon: string, badge: string, label: string, onClick: () => void) {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = badge ? "icon-btn has-badge" : "icon-btn";
+  button.className = badge ? "song-btn has-badge" : "song-btn";
   button.innerHTML = icon + (badge ? `<span>${badge}</span>` : "");
   button.title = label;
   button.setAttribute("aria-label", label);

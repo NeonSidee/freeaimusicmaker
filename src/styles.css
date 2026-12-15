@@ -1292,54 +1292,60 @@ input[type="range"]::-moz-range-thumb {
 
 /* Song actions as compact icon buttons */
 .song .actions {
-  gap: 8px;
+  gap: 6px;
 }
-.song .actions .icon-btn {
+.song .actions .song-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 34px;
-  min-width: 34px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--field);
-  color: var(--link);
-  font: 600 12.5px/1 var(--ui);
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  text-decoration: none;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-.song .actions .icon-btn:not(.has-badge) {
+  width: 38px;
+  height: 38px;
   padding: 0;
-  width: 34px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--link);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
-.song .actions .icon-btn svg {
-  width: 17px;
-  height: 17px;
+.song .actions .song-btn svg {
+  width: 20px;
+  height: 20px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.song .actions .icon-btn:hover {
-  text-decoration: none;
-  border-color: var(--brand);
+.song .actions .song-btn .file-icon {
+  width: 26px;
+  height: 30px;
+  stroke-width: 1.6;
+}
+.file-icon .tag {
+  fill: currentColor;
+  stroke: none;
+}
+.file-icon text {
+  fill: var(--card);
+  stroke: none;
+  font: 800 7.4px/1 var(--ui);
+  letter-spacing: 0.02em;
+}
+.song .actions .song-btn:hover {
   background: var(--brand-soft);
 }
-.song .actions .icon-btn:disabled {
+.song .actions .song-btn:disabled {
   cursor: progress;
-  opacity: 0.6;
+  opacity: 0.5;
 }
-.song .actions .icon-btn.delete {
+.song .actions .song-btn.push-right {
   margin-left: auto;
-  color: var(--muted);
 }
-.song .actions .icon-btn.delete:hover {
+.song .actions .song-btn.delete {
+  margin-left: 0;
   color: var(--danger);
-  border-color: var(--danger);
-  background: transparent;
+}
+.song .actions .song-btn.delete:hover {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
