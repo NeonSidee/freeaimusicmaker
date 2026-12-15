@@ -14,8 +14,17 @@ export interface SongSettings {
   readonly model: ModelId;
 }
 
+/** How much graphics memory the engine may keep hold of between steps and songs. */
+export type MemoryTier = "high" | "mid" | "low";
+
+export interface Tuning {
+  readonly tier: MemoryTier;
+  /** Run the engine's original slow path, to compare results when tuning. */
+  readonly reference?: boolean | undefined;
+}
+
 export type ToWorker =
-  | { type: "generate"; jobId: string; settings: SongSettings; seed: number }
+  | { type: "generate"; jobId: string; settings: SongSettings; seed: number; tuning: Tuning }
   | { type: "cancel" }
   | { type: "clearCache" }
   | { type: "release" };
@@ -27,5 +36,6 @@ export type FromWorker =
   | { type: "error"; jobId: string; message: string }
   | { type: "cancelled"; jobId: string }
   | { type: "profile"; jobId: string; profile: unknown }
+  | { type: "tier"; tier: MemoryTier }
   | { type: "cacheCleared" }
   | { type: "deviceLost"; message: string };

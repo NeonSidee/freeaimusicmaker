@@ -5,7 +5,8 @@ import { deleteSong, listSongs, saveSong, titleFor, type SavedSong } from "./his
 import { CACHE_NAME } from "./cache";
 import { nextExample } from "./examples";
 import { MODELS, formatGb, type ModelId } from "./models";
-import type { FromWorker, SongSettings, ToWorker } from "./protocol";
+import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
+import { memoryTier, rememberTier } from "./tier";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -349,7 +350,8 @@ function runNext() {
   firstRunEl.hidden = true;
   resetMeter();
   renderProgress("starting", 0, 1);
-  send({ type: "generate", jobId: next.id, settings: next.settings, seed: next.seed });
+  window.clearTimeout(releaseTimer);
+  send({ type: "generate", jobId: next.id, settings: next.settings, seed: next.seed, tuning: tuning() });
 }
 
 function onWorkerMessage(message: FromWorker) {
@@ -358,8 +360,9 @@ function onWorkerMessage(message: FromWorker) {
     void updateStorage();
     return;
   }
-  if (message.type === "deviceLost") {
-    if (activeJob) failJob("Your computer ran out of room for the song. Close other heavy apps or games, pick a shorter length and try again.");
+  if (message.type === "deviceLost") return; // only sent while idle; the next song starts clean
+  if (message.type === "tier") {
+    rememberTier(message.tier);
     return;
   }
   if (!activeJob || message.jobId !== activeJob.id) return;
@@ -419,7 +422,42 @@ function finishAll() {
   setBusy(false);
   updateFirstRunNote();
   void updateStorage();
+  scheduleRelease();
 }
+
+// ---------- graphics memory ----------
+
+// The fast engine path. Off until it has been checked against the original on real hardware.
+const FAST_ENGINE = false;
+
+/** Engine settings for this computer. `songgen:tuning` in localStorage overrides them when testing. */
+function tuning(): Tuning {
+  let override: Partial<Tuning> = {};
+  try {
+    override = JSON.parse(localStorage.getItem("songgen:tuning") ?? "{}") as Partial<Tuning>;
+  } catch {
+    /* ignore a malformed override */
+  }
+  return { tier: override.tier ?? memoryTier(), reference: override.reference ?? !FAST_ENGINE };
+}
+
+// The AI stays loaded between songs so the next one starts at once. It is let
+// go after a while, sooner when the tab is in the background, so an idle tab
+// never holds graphics memory that a game or another app could use.
+const RELEASE_IDLE_MS = 10 * 60_000;
+const RELEASE_HIDDEN_MS = 2 * 60_000;
+let releaseTimer = 0;
+function scheduleRelease() {
+  window.clearTimeout(releaseTimer);
+  if (!worker || activeJob) return;
+  releaseTimer = window.setTimeout(
+    () => {
+      if (!activeJob) worker?.postMessage({ type: "release" } satisfies ToWorker);
+    },
+    document.hidden ? RELEASE_HIDDEN_MS : RELEASE_IDLE_MS,
+  );
+}
+document.addEventListener("visibilitychange", scheduleRelease);
 
 $<HTMLButtonElement>("cancel").addEventListener("click", () => {
   if (!activeJob) return;

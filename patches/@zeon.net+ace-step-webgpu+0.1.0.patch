@@ -1,8 +1,16 @@
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
-index 336402b..466a7bf 100644
+index 336402b..0a4ddfe 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-streaming.js
-@@ -26,8 +26,10 @@ export async function runAceDitForwardStreaming(cache, reader, scratch, io, shap
+@@ -1,6 +1,7 @@
+ import { AceStepError } from "../../core/dist/index.js";
+ import { encodeDitModelHead, encodeDitModelLayer, encodeDitModelPrelude, } from "./dit-model.js";
+ import { disposeDispatch, submitDispatches, } from "./kernels/dispatch.js";
++import { fastKernelsEnabled } from "./kernels/linear-fast.js";
+ import { layerAdapters } from "./dit-adapters.js";
+ function f32Bytes(tensors) {
+     return tensors.reduce((sum, tensor) => sum + tensor.byteLength * (tensor.dtype === "BF16" ? 2 : 1), 0);
+@@ -26,8 +27,10 @@ export async function runAceDitForwardStreaming(cache, reader, scratch, io, shap
      const run = async (dispatches, label) => {
          try {
              options.signal?.throwIfAborted();
@@ -13,8 +21,12 @@ index 336402b..466a7bf 100644
              options.signal?.throwIfAborted();
          }
          finally {
-@@ -40,12 +42,16 @@ export async function runAceDitForwardStreaming(cache, reader, scratch, io, shap
+@@ -38,14 +41,20 @@ export async function runAceDitForwardStreaming(cache, reader, scratch, io, shap
+     const readOptions = (stage) => ({
+         ...(options.signal === undefined ? {} : { signal: options.signal }),
          ...(options.maxFetchBytes === undefined ? {} : { maxFetchBytes: options.maxFetchBytes }),
++        // Adapters patch float32 weights, so only adapter-free runs keep bfloat16.
++        packed: fastKernelsEnabled() && (options.adapters === undefined || options.adapters.length === 0),
          onProgress: (done, total, name) => options.onProgress?.(stage, done, total, name),
      });
 +    const __t2 = performance.now();
@@ -30,13 +42,472 @@ index 336402b..466a7bf 100644
              const adapters = layerAdapters(options.adapters, index);
              try {
                  await run(encodeDitModelLayer(cache, scratch, layer.weights, layer.scaleShiftTable, io, config, shape, index, { adapters }), `ace.dit.layer.${index}`);
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js
+index 45a46bf..f427d63 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-dit-weight-reader.js
+@@ -1,5 +1,59 @@
+ import { AceStepError, planContiguousReads, readAceDitCheckpointDescriptor, } from "../../core/dist/index.js";
+ import { GpuWeightStore } from "./weights.js";
++import { fastLinearShapeOk, markBf16Weight } from "./kernels/linear-fast.js";
++/**
++ * Weights kept on the GPU between sampling steps and between generations,
++ * when the host opts in with `globalThis.__aceResident = { budgetBytes }`.
++ * Streaming a layer per step re-reads and re-uploads the whole DiT each
++ * step; residency pays that once. Layers beyond the budget keep streaming.
++ */
++const residentByDevice = new WeakMap();
++function residentState(device, id) {
++    const config = globalThis.__aceResident;
++    if (config === undefined || config === null || config === false)
++        return undefined;
++    let bySource = residentByDevice.get(device);
++    if (bySource === undefined) {
++        bySource = new Map();
++        residentByDevice.set(device, bySource);
++    }
++    let state = bySource.get(id);
++    if (state === undefined) {
++        state = { layers: new Map(), head: undefined, bytes: 0, full: false };
++        bySource.set(id, state);
++    }
++    return state;
++}
++function releaseState(state) {
++    let freed = 0;
++    for (const layer of state.layers.values()) {
++        freed += layer.bytes;
++        layer.store.dispose();
++    }
++    state.layers.clear();
++    if (state.head !== undefined) {
++        freed += state.head.bytes;
++        state.head.store.dispose();
++        state.head = undefined;
++    }
++    state.bytes = 0;
++    return freed;
++}
++/** Bytes of DiT weights currently resident on `device`. */
++export function residentDitBytes(device) {
++    let total = 0;
++    for (const state of residentByDevice.get(device)?.values() ?? [])
++        total += state.bytes;
++    return total;
++}
++/** Free every resident DiT weight on `device`. Call only between generations. */
++export function releaseResidentDitWeights(device) {
++    let freed = 0;
++    for (const state of residentByDevice.get(device)?.values() ?? [])
++        freed += releaseState(state);
++    residentByDevice.delete(device);
++    return freed;
++}
+ /**
+  * Open a direct reader for official ACE DiT weights. It validates the entire
+  * DiT schema once but loads layers independently, so a driver can keep only
+@@ -55,12 +109,25 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+                     }
+                     for (const tensor of run.tensors) {
+                         options.signal?.throwIfAborted();
+-                        store.upload(tensor.name, new Uint8Array(payload, tensor.byteStart - run.start, tensor.byteLength), {
+-                            precision: "f32",
+-                            shape: tensor.shape,
+-                            sourceDtype: tensor.dtype,
+-                            ...(options.signal === undefined ? {} : { signal: options.signal }),
+-                        });
++                        const bytes = new Uint8Array(payload, tensor.byteStart - run.start, tensor.byteLength);
++                        if (options.packed === true &&
++                            tensor.dtype === "BF16" &&
++                            tensor.shape.length === 2 &&
++                            fastLinearShapeOk(tensor.shape[0], tensor.shape[1])) {
++                            // Kept as stored: the tiled linear kernel decodes bfloat16 itself.
++                            markBf16Weight(store.uploadRaw(tensor.name, bytes, {
++                                shape: tensor.shape,
++                                ...(options.signal === undefined ? {} : { signal: options.signal }),
++                            }).buffer);
++                        }
++                        else {
++                            store.upload(tensor.name, bytes, {
++                                precision: "f32",
++                                shape: tensor.shape,
++                                sourceDtype: tensor.dtype,
++                                ...(options.signal === undefined ? {} : { signal: options.signal }),
++                            });
++                        }
+                         done += tensor.byteLength * (tensor.dtype === "BF16" ? 2 : 1);
+                         options.onProgress?.(done, total, tensor.name);
+                     }
+@@ -82,14 +149,43 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+             throw error;
+         }
+     }
+-    return {
++    const api = {
+         descriptor,
+         loadLayer: async (index, readOptions = {}) => {
+             const tensors = descriptor.layerWeights[index];
+             if (!Number.isSafeInteger(index) || tensors === undefined) {
+                 throw new AceStepError("INTERNAL_INVARIANT", `Invalid ACE DiT layer index ${index}`);
+             }
+-            const { store, at } = await upload(tensors, readOptions);
++            const state = residentState(device, source.id);
++            const packed = readOptions.packed === true;
++            const kept = state?.layers.get(index);
++            if (kept !== undefined && kept.packed === packed) {
++                return { index, weights: kept.weights, scaleShiftTable: kept.scaleShiftTable, dispose: () => { } };
++            }
++            // An allocation the GPU cannot back surfaces here, not as a lost device.
++            device.pushErrorScope("out-of-memory");
++            let loaded;
++            let failure;
++            try {
++                loaded = await upload(tensors, readOptions);
++            }
++            catch (error) {
++                failure = error;
++            }
++            const outOfMemory = await device.popErrorScope();
++            if (failure !== undefined)
++                throw failure;
++            if (outOfMemory !== null) {
++                loaded.store.dispose();
++                if (state !== undefined && (state.layers.size > 0 || state.head !== undefined) && readOptions.__retried !== true) {
++                    // Give the memory back and fall back to one layer at a time.
++                    releaseState(state);
++                    state.full = true;
++                    return await api.loadLayer(index, { ...readOptions, __retried: true });
++                }
++                throw new AceStepError("DEVICE_LIMIT_EXCEEDED", `GPU out of memory loading ACE DiT layer ${index}`);
++            }
++            const { store, at } = loaded;
+             const p = `decoder.layers.${index}.`;
+             const weights = {
+                 selfAttnNorm: at(`${p}self_attn_norm.weight`),
+@@ -111,11 +207,21 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+                 mlpUp: at(`${p}mlp.up_proj.weight`),
+                 mlpDown: at(`${p}mlp.down_proj.weight`),
+             };
++            const scaleShiftTable = at(`${p}scale_shift_table`);
++            if (state !== undefined && kept === undefined && !state.full) {
++                const budget = globalThis.__aceResident?.budgetBytes ?? Number.POSITIVE_INFINITY;
++                const bytes = store.byteLength;
++                if (state.bytes + bytes <= budget) {
++                    state.layers.set(index, { weights, scaleShiftTable, store, bytes, packed });
++                    state.bytes += bytes;
++                    return { index, weights, scaleShiftTable, dispose: () => { } };
++                }
++            }
+             let disposed = false;
+             return {
+                 index,
+                 weights,
+-                scaleShiftTable: at(`${p}scale_shift_table`),
++                scaleShiftTable,
+                 dispose: () => {
+                     if (disposed)
+                         return;
+@@ -125,7 +231,11 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+             };
+         },
+         loadModelHead: async (readOptions = {}) => {
+-            const { store, at } = await upload(descriptor.modelWeights, readOptions);
++            const state = residentState(device, source.id);
++            if (state?.head !== undefined) {
++                return { weights: state.head.weights, dispose: () => { } };
++            }
++            const { store, at } = await upload(descriptor.modelWeights, { ...readOptions, packed: false });
+             const time = (name) => {
+                 const p = `decoder.${name}.`;
+                 return {
+@@ -149,6 +259,15 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+                 normOut: at("decoder.norm_out.weight"),
+                 scaleShiftTable: at("decoder.scale_shift_table"),
+             };
++            if (state !== undefined && !state.full) {
++                const budget = globalThis.__aceResident?.budgetBytes ?? Number.POSITIVE_INFINITY;
++                const bytes = store.byteLength;
++                if (state.bytes + bytes <= budget) {
++                    state.head = { weights, store, bytes };
++                    state.bytes += bytes;
++                    return { weights, dispose: () => { } };
++                }
++            }
+             let disposed = false;
+             return {
+                 weights,
+@@ -161,5 +280,6 @@ export async function openAceDitWeightReader(device, source, options = {}) {
+             };
+         },
+     };
++    return api;
+ }
+ //# sourceMappingURL=ace-dit-weight-reader.js.map
+\ No newline at end of file
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/dit-layer.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/dit-layer.js
+index 8868801..a813c01 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/dit-layer.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/dit-layer.js
+@@ -2,6 +2,7 @@ import { AceStepError } from "../../core/dist/index.js";
+ import { MODULATION_CHUNKS, prepareAdaRmsNorm, prepareResidual } from "./kernels/modulation.js";
+ import { prepareAttention } from "./kernels/attention.js";
+ import { prepareLinear } from "./kernels/linear.js";
++import { fastKernelsEnabled, fastLinearShapeOk, isBf16Weight, prepareLinearFast, } from "./kernels/linear-fast.js";
+ import { prepareRmsNorm } from "./kernels/rmsnorm.js";
+ import { prepareRope } from "./kernels/rope.js";
+ import { prepareSwiGlu } from "./kernels/activation.js";
+@@ -143,7 +144,16 @@ export function encodeDitLayer(cache, scratch, weights, io, shape) {
+         }
+     }
+     function dispatchLinear(moduleName, source, weight, result, linearShape) {
+-        dispatches.push(prepareLinear(cache, { source, weight, bias: io.noBias, result }, linearShape, false));
++        const hasAdapters = io.adapters !== undefined && io.adapters.length > 0;
++        const packed = isBf16Weight(weight);
++        if (packed && hasAdapters) {
++            throw new AceStepError("INTERNAL_INVARIANT", "Adapters need float32 layer weights; load the layer without packed weights");
++        }
++        const fast = packed ||
++            (fastKernelsEnabled() && fastLinearShapeOk(linearShape.outFeatures, linearShape.inFeatures));
++        dispatches.push(fast
++            ? prepareLinearFast(cache, { source, weight, bias: io.noBias, result }, linearShape, false)
++            : prepareLinear(cache, { source, weight, bias: io.noBias, result }, linearShape, false));
+         if (io.adapters !== undefined && io.adapters.length > 0) {
+             dispatches.push(...encodeAdapterDeltas(cache, io.adapters, moduleName, {
+                 source,
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.d.ts b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.d.ts
+index 19cd2d5..07d7ebd 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.d.ts
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.d.ts
+@@ -34,4 +34,10 @@ export { COPY_ROWS_WGSL, EMBEDDING_BF16_WGSL, prepareCopyRows, prepareEmbeddingB
+ export { adapterIntermediateWidth, encodeAdapterDeltas, layerAdapters, type DitAdapter, type DitAdapterLayer, type DitAdapterModule, type DitLayerAdapter, } from "./dit-adapters.js";
+ export { encodeAudioDetokenizer, encodeAudioTokenizer, type AudioDetokenizerGpuWeights, type AudioTokenizerGpuWeights, type EncodedAudioStage, } from "./audio-tokenizer.js";
+ export { computeCoverHints, decodeAudioCodes, encodeAudioCodes, loadAceAudioTokenizer, type LoadAceAudioTokenizerOptions, type LoadedAceAudioTokenizer, } from "./audio-tokenizer-loader.js";
++/** Free DiT weights kept on the GPU between generations. Call only while idle. */
++export declare function releaseResidentDitWeights(device: GPUDevice): number;
++/** Bytes of DiT weights currently kept on the GPU. */
++export declare function residentDitBytes(device: GPUDevice): number;
++/** Free VAE decoder weights kept on the GPU between generations. Call only while idle. */
++export declare function releaseResidentVae(device: GPUDevice): void;
+ //# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.js
+index e09ed93..e48251f 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/index.js
+@@ -34,4 +34,6 @@ export { COPY_ROWS_WGSL, EMBEDDING_BF16_WGSL, prepareCopyRows, prepareEmbeddingB
+ export { adapterIntermediateWidth, encodeAdapterDeltas, layerAdapters, } from "./dit-adapters.js";
+ export { encodeAudioDetokenizer, encodeAudioTokenizer, } from "./audio-tokenizer.js";
+ export { computeCoverHints, decodeAudioCodes, encodeAudioCodes, loadAceAudioTokenizer, } from "./audio-tokenizer-loader.js";
++export { releaseResidentDitWeights, residentDitBytes } from "./ace-dit-weight-reader.js";
++export { releaseResidentVae } from "./vae-weight-loader.js";
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/dispatch.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/dispatch.js
+index 7b2e994..0366ff1 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/dispatch.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/dispatch.js
+@@ -38,6 +38,8 @@ export class ComputePipelineCache {
+         return created;
+     }
+     clear() {
++        if (this.shared === true)
++            return;
+         this.pipelines.clear();
+         this.modules.clear();
+     }
+@@ -50,6 +52,17 @@ export class ComputePipelineCache {
+  * exception. Intermediates grow with the input, so a long enough song reaches
+  * this on a device with default limits; saying so here beats silent audio.
+  */
++const sharedCaches = new WeakMap();
++/** One pipeline cache per device, so shaders compile once per session. */
++export function sharedPipelineCache(device) {
++    let cache = sharedCaches.get(device);
++    if (cache === undefined) {
++        cache = new ComputePipelineCache(device);
++        cache.shared = true;
++        sharedCaches.set(device, cache);
++    }
++    return cache;
++}
+ function checkStorageBytes(device, bytes, label) {
+     const limit = Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize);
+     if (bytes > limit) {
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-fast.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-fast.js
+new file mode 100644
+index 0000000..01d50e0
+--- /dev/null
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-fast.js
+@@ -0,0 +1,127 @@
++import { createUniformBuffer } from "./dispatch.js";
++/**
++ * Register-tiled `y = x @ Wt + b`.
++ *
++ * The reference kernel computes one output element per invocation, so every
++ * weight row is re-read once per input row. Here an invocation computes a
++ * block of TILE_ROWS x TILE_FEATURES outputs with vec4 loads, and an 8x8
++ * workgroup shares 64 weight rows and 64 input rows, which keeps both in
++ * cache. The weight can stay as the checkpoint stores it, bfloat16 packed
++ * two to a u32: decoding is a shift and exact, and half the bytes cross the
++ * bus. Sums are accumulated four at a time, so results differ from the
++ * reference by float32 rounding only.
++ */
++export const FAST_TILE_ROWS = 8;
++export const FAST_TILE_FEATURE_VECS = 2;
++export const FAST_TILE_FEATURES = 4 * FAST_TILE_FEATURE_VECS;
++const GROUP_X = 8;
++const GROUP_Y = 8;
++const bf16Weights = new WeakSet();
++/** Record that a weight buffer holds raw bfloat16, not float32. */
++export function markBf16Weight(buffer) {
++    bf16Weights.add(buffer);
++    return buffer;
++}
++export function isBf16Weight(buffer) {
++    return bf16Weights.has(buffer);
++}
++/** Shapes the tiled kernel covers: vec4-aligned rows, whole feature tiles. */
++export function fastLinearShapeOk(outFeatures, inFeatures) {
++    return (Number.isSafeInteger(outFeatures) &&
++        Number.isSafeInteger(inFeatures) &&
++        inFeatures > 0 &&
++        inFeatures % 4 === 0 &&
++        outFeatures > 0 &&
++        outFeatures % FAST_TILE_FEATURES === 0);
++}
++export function fastKernelsEnabled() {
++    return globalThis.__aceReference !== true;
++}
++const wgslCache = new Map();
++export function linearFastWgsl(bf16) {
++    const cached = wgslCache.get(bf16);
++    if (cached !== undefined)
++        return cached;
++    const TR = FAST_TILE_ROWS;
++    const TFV = FAST_TILE_FEATURE_VECS;
++    const TF = FAST_TILE_FEATURES;
++    const lines = [];
++    lines.push(`struct Params { rows: u32, in_features: u32, out_features: u32, use_bias: u32 }
++@group(0) @binding(0) var<storage, read> source: array<vec4<f32>>;
++@group(0) @binding(1) var<storage, read> weight: array<${bf16 ? "vec2<u32>" : "vec4<f32>"}>;
++@group(0) @binding(2) var<storage, read> bias: array<f32>;
++@group(0) @binding(3) var<storage, read_write> result: array<f32>;
++@group(0) @binding(4) var<uniform> params: Params;
++${bf16
++        ? `fn w4(i: u32) -> vec4<f32> {
++  let p = weight[i];
++  let lo = bitcast<vec2<f32>>(p << vec2<u32>(16u));
++  let hi = bitcast<vec2<f32>>(p & vec2<u32>(0xffff0000u));
++  return vec4<f32>(lo.x, hi.x, lo.y, hi.y);
++}`
++        : `fn w4(i: u32) -> vec4<f32> { return weight[i]; }`}
++@compute @workgroup_size(${GROUP_X}, ${GROUP_Y})
++fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
++  let f0 = gid.x * ${TF}u;
++  let r0 = gid.y * ${TR}u;
++  if (f0 >= params.out_features || r0 >= params.rows) { return; }
++  let in4 = params.in_features / 4u;
++  let last = params.rows - 1u;`);
++    for (let r = 0; r < TR; r += 1)
++        lines.push(`  let xb${r} = min(r0 + ${r}u, last) * in4;`);
++    for (let f = 0; f < TF; f += 1)
++        lines.push(`  let wb${f} = (f0 + ${f}u) * in4;`);
++    for (let r = 0; r < TR; r += 1)
++        for (let v = 0; v < TFV; v += 1)
++            lines.push(`  var a${r}_${v} = vec4<f32>(0.0);`);
++    lines.push(`  for (var k = 0u; k < in4; k += 1u) {`);
++    for (let v = 0; v < TFV; v += 1) {
++        lines.push(`    let m${v} = mat4x4<f32>(w4(wb${4 * v} + k), w4(wb${4 * v + 1} + k), w4(wb${4 * v + 2} + k), w4(wb${4 * v + 3} + k));`);
++    }
++    for (let r = 0; r < TR; r += 1) {
++        lines.push(`    let x${r} = source[xb${r} + k];`);
++        for (let v = 0; v < TFV; v += 1)
++            lines.push(`    a${r}_${v} += x${r} * m${v};`);
++    }
++    lines.push(`  }`);
++    for (let v = 0; v < TFV; v += 1) {
++        lines.push(`  var b${v} = vec4<f32>(0.0);`);
++        lines.push(`  if (params.use_bias != 0u) { b${v} = vec4<f32>(bias[f0 + ${4 * v}u], bias[f0 + ${4 * v + 1}u], bias[f0 + ${4 * v + 2}u], bias[f0 + ${4 * v + 3}u]); }`);
++    }
++    for (let r = 0; r < TR; r += 1) {
++        lines.push(`  if (r0 + ${r}u < params.rows) {`);
++        lines.push(`    let o = (r0 + ${r}u) * params.out_features + f0;`);
++        for (let v = 0; v < TFV; v += 1) {
++            lines.push(`    let s${v} = a${r}_${v} + b${v};`);
++            for (let c = 0; c < 4; c += 1)
++                lines.push(`    result[o + ${4 * v + c}u] = s${v}[${c}];`);
++        }
++        lines.push(`  }`);
++    }
++    lines.push(`}`);
++    const code = lines.join("\n");
++    wgslCache.set(bf16, code);
++    return code;
++}
++/** Drop-in for `prepareLinear`; reads a float32 or a marked bfloat16 weight. */
++export function prepareLinearFast(cache, buffers, shape, useBias) {
++    const bf16 = isBf16Weight(buffers.weight);
++    const label = bf16 ? "linear.fast.bf16" : "linear.fast";
++    const pipeline = cache.pipeline(label, linearFastWgsl(bf16));
++    const uniform = createUniformBuffer(cache.device, Uint32Array.from([shape.rows, shape.inFeatures, shape.outFeatures, useBias ? 1 : 0]), `${label}.params`);
++    return {
++        label,
++        pipeline,
++        bindGroup: cache.device.createBindGroup({
++            label,
++            layout: pipeline.getBindGroupLayout(0),
++            entries: [buffers.source, buffers.weight, buffers.bias, buffers.result, uniform].map((buffer, binding) => ({ binding, resource: { buffer } })),
++        }),
++        workgroups: [
++            Math.ceil(shape.outFeatures / FAST_TILE_FEATURES / GROUP_X),
++            Math.ceil(shape.rows / FAST_TILE_ROWS / GROUP_Y),
++            1,
++        ],
++        owned: [uniform],
++    };
++}
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
+index a23d7aa..6d7d329 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
+@@ -1,3 +1,4 @@
++import { sharedPipelineCache } from "./kernels/dispatch.js";
+ import { AceStepError, QwenTokenizer, createAdditiveMask, readAceTextConditionCheckpointDescriptor, readQwen3CheckpointDescriptor, ropeTables, tokenizeAceTextConditioning, } from "../../core/dist/index.js";
+ import { loadAceTextCondition, } from "./ace-condition-weight-loader.js";
+ import { TextOnlyConditionScratch, encodeTextOnlyCondition } from "./condition-encoder.js";
+@@ -41,7 +42,7 @@ export async function loadTextConditionPipeline(device, qwenSource, aceSource, o
+         qwen.dispose();
+         throw error;
+     }
+-    const cache = new ComputePipelineCache(device);
++    const cache = sharedPipelineCache(device);
+     let disposed = false;
+     let active = 0;
+     return {
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
-index 0718412..075ae52 100644
+index 0718412..b01cbea 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-to-music.js
-@@ -37,9 +37,12 @@ export async function generateTextToMusic(device, sources, input) {
+@@ -5,10 +5,11 @@ import { runAceDitForwardStreaming } from "./ace-dit-streaming.js";
+ import { DitModelScratch, paddedFrameCount } from "./dit-model.js";
+ import { ApgGuidance } from "./guidance/index.js";
+ import { ComputePipelineCache, createStorageBuffer } from "./kernels/index.js";
++import { sharedPipelineCache } from "./kernels/dispatch.js";
+ import { runSftSampleGpu } from "./sft-sampler.js";
+ import { loadTextConditionPipeline, } from "./text-condition-pipeline.js";
+-import { decodeOobleckTiled } from "./vae-decoder.js";
+-import { loadVaeDecoder } from "./vae-weight-loader.js";
++import { decodeOobleckTiled, vaeChunkFramesFor } from "./vae-decoder.js";
++import { loadVaeDecoderResident as loadVaeDecoder } from "./vae-weight-loader.js";
+ import { readBufferBytes } from "./weights.js";
+ import { adapterIntermediateWidth } from "./dit-adapters.js";
+ /**
+@@ -35,11 +36,14 @@ export async function generateTextToMusic(device, sources, input) {
+         : undefined;
+     const guidance = input.guidance ?? autoGuidance;
      const progress = input.onProgress;
-     const cache = new ComputePipelineCache(device);
+-    const cache = new ComputePipelineCache(device);
++    const cache = sharedPipelineCache(device);
      progress?.("conditioning", 0, 1);
 +    const __tc = performance.now();
      const pipeline = await loadTextConditionPipeline(device, sources.qwen, sources.ace, {
@@ -47,7 +518,7 @@ index 0718412..075ae52 100644
      let condition;
      let nonCoverCondition;
      try {
-@@ -58,6 +61,7 @@ export async function generateTextToMusic(device, sources, input) {
+@@ -58,6 +62,7 @@ export async function generateTextToMusic(device, sources, input) {
      finally {
          pipeline.dispose();
      }
@@ -55,7 +526,7 @@ index 0718412..075ae52 100644
      const owned = [];
      const store = (values, label) => {
          const buffer = createStorageBuffer(device, values, label);
-@@ -280,16 +284,18 @@ export async function generateTextToMusic(device, sources, input) {
+@@ -280,16 +285,18 @@ export async function generateTextToMusic(device, sources, input) {
          owned.length = 0;
          input.signal?.throwIfAborted();
          progress?.("vae", 0, 1);
@@ -71,37 +542,242 @@ index 0718412..075ae52 100644
              }
              const vaeLatent = await sampled.toChannelMajor(cache);
 -            const decoded = await decodeOobleckTiled(cache, vaeLatent, input.frames, vae.weights, vae.descriptor.config, input.signal === undefined ? {} : { signal: input.signal });
-+            const decoded = await decodeOobleckTiled(cache, vaeLatent, input.frames, vae.weights, vae.descriptor.config, { ...(input.signal === undefined ? {} : { signal: input.signal }), onTile: (done, total) => progress?.("vae", done, total) });
++            const decoded = await decodeOobleckTiled(cache, vaeLatent, input.frames, vae.weights, vae.descriptor.config, { ...(input.signal === undefined ? {} : { signal: input.signal }), chunkFrames: vaeChunkFramesFor(device, vae.descriptor.config), onTile: (done, total) => progress?.("vae", done, total) });
              progress?.("vae", 1, 1);
              return {
                  pcm: decoded.pcm,
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
-index e5f0e79..d5446b5 100644
+index e5f0e79..4490959 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-decoder.js
-@@ -194,8 +194,10 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
+@@ -3,6 +3,71 @@ import { prepareCropAdd, prepareSnake1d, prepareVaeConv1d, prepareVaeConvTranspo
+ import { createOutputBuffer, disposeDispatch, submitDispatches, } from "./kernels/dispatch.js";
+ import { readBufferBytes } from "./weights.js";
+ const RESIDUAL_DILATIONS = [1, 3, 9];
++/**
++ * Scratch buffers reused within a window and across windows. Every decoder
++ * op writes its whole result, so a recycled buffer needs no clearing, and a
++ * window keeps three or four activations alive per stage instead of one
++ * buffer per op.
++ */
++export class VaeBufferPool {
++    device;
++    free = new Map();
++    sizes = new Map();
++    constructor(device) {
++        this.device = device;
++    }
++    take(elements, label) {
++        const reused = this.free.get(elements)?.pop();
++        if (reused !== undefined)
++            return reused;
++        const created = createOutputBuffer(this.device, elements, label);
++        this.sizes.set(created, elements);
++        return created;
++    }
++    give(buffer) {
++        const elements = this.sizes.get(buffer);
++        if (elements === undefined)
++            return;
++        let list = this.free.get(elements);
++        if (list === undefined) {
++            list = [];
++            this.free.set(elements, list);
++        }
++        if (!list.includes(buffer))
++            list.push(buffer);
++    }
++    dispose() {
++        for (const buffer of this.sizes.keys())
++            buffer.destroy();
++        this.sizes.clear();
++        this.free.clear();
++    }
++}
++/** Bytes of the widest decoder activation per latent frame. */
++function widestActivationBytesPerFrame(config) {
++    const widths = decoderStageChannels(config);
++    let rate = 1;
++    let widest = widths[0] ?? 1;
++    for (let stage = 0; stage < config.upsamplingRatios.length; stage += 1) {
++        rate *= config.upsamplingRatios[stage];
++        widest = Math.max(widest, (widths[stage + 1] ?? 1) * rate);
++    }
++    return widest * 4;
++}
++/**
++ * Window length for tiled decoding. Longer windows waste less on overlap
++ * (a 32-frame window recomputes half its frames, a 128-frame one an eighth)
++ * and are bounded by the storage binding. The host can raise it with
++ * `globalThis.__aceVaeChunkFrames`.
++ */
++export function vaeChunkFramesFor(device, config) {
++    const requested = globalThis.__aceVaeChunkFrames;
++    if (!Number.isSafeInteger(requested) || requested <= 32)
++        return 32;
++    const limit = Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize);
++    const fits = Math.floor(limit / widestActivationBytesPerFrame(config));
++    return Math.max(32, Math.min(requested, fits));
++}
+ /**
+  * Encode the Oobleck decoder as a list of dispatches.
+  *
+@@ -14,16 +79,21 @@ const RESIDUAL_DILATIONS = [1, 3, 9];
+  *
+  * Nothing is submitted and nothing is read back.
+  */
+-export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
++export function encodeOobleckDecoder(cache, latent, frames, weights, config, pool) {
+     const device = cache.device;
+     const widths = decoderStageChannels(config);
+     const dispatches = [];
+     const owned = [];
+     const allocate = (channels, length, label) => {
+-        const buffer = createOutputBuffer(device, channels * length, `vae.${label}`);
+-        owned.push(buffer);
++        const buffer = pool === undefined
++            ? createOutputBuffer(device, channels * length, `vae.${label}`)
++            : pool.take(channels * length, `vae.${label}`);
++        if (!owned.includes(buffer))
++            owned.push(buffer);
+         return buffer;
+     };
++    // Hand a finished activation back, once the op reading it is recorded.
++    const release = (buffer) => pool?.give(buffer);
+     // conv1: kernel 7, padding 3 — length preserving.
+     const firstWidth = widths[0];
+     let current = allocate(firstWidth, frames, "conv1");
+@@ -57,6 +127,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+             beta: block.snake1.beta,
+             result: activated,
+         }, inWidth, currentFrames));
++        release(current);
+         const transposeShape = {
+             inChannels: inWidth,
+             outChannels: outWidth,
+@@ -86,6 +157,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+                 ? {}
+                 : { splitChannel: block.convT1.splitChannel }),
+         }));
++        release(activated);
+         current = upsampled;
+         currentChannels = outWidth;
+         currentFrames = upsampledFrames;
+@@ -123,6 +195,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+                 padding,
+                 useBias: unit.conv1.useBias,
+             }));
++            release(first);
+             const second = allocate(outWidth, innerFrames, `${label}.snake2`);
+             dispatches.push(prepareSnake1d(cache, {
+                 source: convolved,
+@@ -130,6 +203,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+                 beta: unit.snake2.beta,
+                 result: second,
+             }, outWidth, innerFrames));
++            release(convolved);
+             const pointwise = allocate(outWidth, innerFrames, `${label}.conv2`);
+             dispatches.push(prepareVaeConv1d(cache, {
+                 source: second,
+@@ -147,6 +221,9 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+             // The skip connection is centre-cropped when the kernel shortens.
+             const summed = allocate(outWidth, innerFrames, `${label}.add`);
+             dispatches.push(prepareCropAdd(cache, { skip: current, delta: pointwise, result: summed }, outWidth, currentFrames, innerFrames));
++            release(second);
++            release(current);
++            release(pointwise);
+             current = summed;
+             currentFrames = innerFrames;
+         }
+@@ -158,6 +235,7 @@ export function encodeOobleckDecoder(cache, latent, frames, weights, config) {
+         beta: weights.snake1.beta,
+         result: activated,
+     }, currentChannels, currentFrames));
++    release(current);
+     const output = allocate(config.audioChannels, currentFrames, "audio");
+     dispatches.push(prepareVaeConv1d(cache, {
+         source: activated,
+@@ -194,8 +272,12 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
      });
      let pcm;
      let totalSamples = 0;
 +    let tileIndex = 0;
++    const pool = new VaeBufferPool(device);
++    try {
      for (const tile of tiles) {
          options.signal?.throwIfAborted();
 +        const __t0 = performance.now();
          const windowFrames = tile.windowEnd - tile.windowStart;
          let window = latent;
          let ownedWindow;
-@@ -238,6 +240,9 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
-                 buffer.destroy();
+@@ -212,7 +294,7 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
+             device.queue.submit([encoder.finish()]);
+             window = ownedWindow;
+         }
+-        const decoded = encodeOobleckDecoder(cache, window, windowFrames, weights, config);
++        const decoded = encodeOobleckDecoder(cache, window, windowFrames, weights, config, pool);
+         try {
+             submitDispatches(device, decoded.dispatches, "vae.decode");
+             const bytes = await readBufferBytes(device, decoded.output, decoded.samples * audioChannels * 4);
+@@ -235,9 +317,16 @@ export async function decodeOobleckTiled(cache, latent, frames, weights, config,
+             for (const dispatch of decoded.dispatches)
+                 disposeDispatch(dispatch);
+             for (const buffer of decoded.owned)
+-                buffer.destroy();
++                pool.give(buffer);
              ownedWindow?.destroy();
          }
 +        tileIndex += 1;
 +        globalThis.__prof?.("vae.tile", performance.now() - __t0);
 +        options.onTile?.(tileIndex, tiles.length);
++    }
++    }
++    finally {
++        pool.dispose();
      }
      if (pcm === undefined)
          throw new RangeError("VAE decode planned no windows");
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-weight-loader.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-weight-loader.js
+index f9c271d..ce633bc 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-weight-loader.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/vae-weight-loader.js
+@@ -332,4 +332,33 @@ export async function loadVaeEncoder(device, source, options = {}) {
+         throw error;
+     }
+ }
++const residentVae = new WeakMap();
++/**
++ * The decoder weights are the same for every song, so a host that opts in
++ * with `globalThis.__aceResident` keeps them on the GPU between generations.
++ */
++export async function loadVaeDecoderResident(device, source, options = {}) {
++    const config = globalThis.__aceResident;
++    if (config === undefined || config === null || config === false) {
++        return await loadVaeDecoder(device, source, options);
++    }
++    let bySource = residentVae.get(device);
++    if (bySource === undefined) {
++        bySource = new Map();
++        residentVae.set(device, bySource);
++    }
++    let kept = bySource.get(source.id);
++    if (kept === undefined) {
++        const loaded = await loadVaeDecoder(device, source, options);
++        kept = { ...loaded, dispose: () => { }, release: loaded.dispose };
++        bySource.set(source.id, kept);
++    }
++    return kept;
++}
++/** Free resident VAE decoder weights on `device`. Call only between generations. */
++export function releaseResidentVae(device) {
++    for (const kept of residentVae.get(device)?.values() ?? [])
++        kept.release();
++    residentVae.delete(device);
++}
+ //# sourceMappingURL=vae-weight-loader.js.map
+\ No newline at end of file
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/weights.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/weights.js
-index b277263..715fca0 100644
+index b277263..9e4127e 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/weights.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/weights.js
 @@ -56,6 +56,7 @@ export function uploadWeight(device, source, options) {
@@ -120,3 +796,72 @@ index b277263..715fca0 100644
      return {
          name,
          buffer,
+@@ -105,6 +107,50 @@ export function uploadWeight(device, source, options) {
+  * allocation has an owner and an explicit release, rather than waiting on
+  * garbage collection.
+  */
++/**
++ * Upload a tensor's bytes exactly as the checkpoint stores them. Used for
++ * bfloat16 linear weights read by the tiled kernel: no CPU conversion, and
++ * half the bytes of a float32 upload.
++ */
++export function uploadWeightRaw(device, source, options) {
++    const name = options.name ?? "tensor";
++    const __t0 = performance.now();
++    const byteLength = Math.ceil(source.byteLength / 4) * 4;
++    if (byteLength > device.limits.maxBufferSize) {
++        throw new AceStepError("DEVICE_LIMIT_EXCEEDED", `${name}: needs a ${byteLength}-byte buffer, device allows ${device.limits.maxBufferSize}`);
++    }
++    const buffer = device.createBuffer({
++        label: name,
++        size: byteLength,
++        usage: options.usage ?? GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
++    });
++    const chunk = 16 * 1024 * 1024;
++    const whole = Math.floor(source.byteLength / 4) * 4;
++    try {
++        for (let offset = 0; offset < whole; offset += chunk) {
++            options.signal?.throwIfAborted();
++            device.queue.writeBuffer(buffer, offset, source.buffer, source.byteOffset + offset, Math.min(chunk, whole - offset));
++        }
++        if (whole < source.byteLength) {
++            const tail = new Uint8Array(4);
++            tail.set(new Uint8Array(source.buffer, source.byteOffset + whole, source.byteLength - whole));
++            device.queue.writeBuffer(buffer, whole, tail.buffer, 0, 4);
++        }
++    }
++    catch (error) {
++        buffer.destroy();
++        throw error;
++    }
++    globalThis.__prof?.("upload", performance.now() - __t0, byteLength);
++    return {
++        name,
++        buffer,
++        precision: "raw",
++        shape: options.shape,
++        elementCount: elementCount(options.shape),
++        byteLength,
++    };
++}
+ export class GpuWeightStore {
+     device;
+     weights = new Map();
+@@ -143,6 +189,17 @@ export class GpuWeightStore {
+         return weight;
+     }
+     /** Release one weight. Returns false if it was not held. */
++    uploadRaw(name, source, options) {
++        if (this.disposed) {
++            throw new AceStepError("INTERNAL_INVARIANT", "This weight store has been disposed");
++        }
++        if (this.weights.has(name)) {
++            throw new AceStepError("INTERNAL_INVARIANT", `Weight ${name} is already uploaded`);
++        }
++        const weight = uploadWeightRaw(this.device, source, { ...options, name });
++        this.weights.set(name, weight);
++        return weight;
++    }
+     release(name) {
+         const weight = this.weights.get(name);
+         if (weight === undefined)
