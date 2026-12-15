@@ -1035,6 +1035,7 @@ function volumeControl(audio: HTMLAudioElement): HTMLElement {
     slider.value = String(Math.round(level * 100));
     slider.style.setProperty("--p", `${level * 100}%`);
     button.innerHTML = SPEAKER(level);
+    wrap.classList.toggle("is-muted", level === 0);
     const label = level === 0 ? "Unmute" : "Mute";
     button.setAttribute("aria-label", label);
     button.title = label;
