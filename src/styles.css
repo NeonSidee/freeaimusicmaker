@@ -1544,10 +1544,13 @@ input[type="range"]::-moz-range-thumb {
 .volume.is-muted .volume-btn {
   color: var(--muted);
 }
-/* Open, it is the same solid panel either way, so the slider track shows */
+/* Muted stays grey when open; the track gets enough contrast to show on it */
 .volume.is-muted:hover::before,
 .volume.is-muted:focus-within::before {
-  background: var(--field);
+  background: color-mix(in srgb, var(--muted) 18%, var(--field));
+}
+.volume-pop {
+  --track: color-mix(in srgb, var(--muted) 35%, transparent);
 }
 .volume:hover .volume-btn,
 .volume:focus-within .volume-btn {
