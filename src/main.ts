@@ -814,7 +814,7 @@ function buildSong(song: SavedSong): SongNode {
 
 // File icons: a page with a folded corner, the format written on it
 const fileIcon = (format: string) =>
-  `<svg viewBox="0 0 28 32" aria-hidden="true" class="file-icon"><path class="page" d="M5 2.5h12.5L24 9v19a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 3.5 28V4A1.5 1.5 0 0 1 5 2.5z"/><path class="fold" d="M17.5 2.5V9H24"/><rect class="tag" x="1" y="15" width="22" height="10" rx="2"/><text x="12" y="22.6" text-anchor="middle">${format}</text></svg>`;
+  `<svg viewBox="0 0 28 32" aria-hidden="true" class="file-icon"><path class="page" d="M5 2.5h12.5L24 9v19a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 3.5 28V4A1.5 1.5 0 0 1 5 2.5z"/><path class="fold" d="M17.5 2.5V9H24"/><rect class="tag" x="0" y="14" width="26" height="12.5" rx="2.5"/><text x="13" y="23.6" text-anchor="middle">${format}</text></svg>`;
 const AGAIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"/></svg>';
 const TRASH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>';
 

@@ -1298,8 +1298,8 @@ input[type="range"]::-moz-range-thumb {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
   padding: 0;
   border-radius: 10px;
   border: 1px solid transparent;
@@ -1318,8 +1318,8 @@ input[type="range"]::-moz-range-thumb {
   stroke-linejoin: round;
 }
 .song .actions .song-btn .file-icon {
-  width: 26px;
-  height: 30px;
+  width: 30px;
+  height: 34px;
   stroke-width: 1.6;
 }
 .file-icon .tag {
@@ -1329,7 +1329,7 @@ input[type="range"]::-moz-range-thumb {
 .file-icon text {
   fill: var(--card);
   stroke: none;
-  font: 800 7.4px/1 var(--ui);
+  font: 800 9px/1 var(--ui);
   letter-spacing: 0.02em;
 }
 .song .actions .song-btn:hover {
