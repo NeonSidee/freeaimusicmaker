@@ -6,6 +6,7 @@ import type { WordsReply, WordsRequest } from "./words.worker";
 import type { Mp3Reply, Mp3Request } from "./mp3.worker";
 import { CACHE_NAME } from "./cache";
 import { EXAMPLES, nextExample } from "./examples";
+import { describeSound } from "./sound";
 import { alignWords, detectLanguage, lyricParts, singingSeconds, type HeardWord, type Voiced } from "./lyrics";
 import { MODELS, PLANNER_APPROX_BYTES, PLANNER_EXTRA_BYTES, PLANNER_MARKER, SHARED_APPROX_BYTES, formatGb, type ModelId } from "./models";
 import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
@@ -808,6 +809,7 @@ let labQuiet = false; // during a test run, songs are not listened to for their 
   quiet(on: boolean) {
     labQuiet = on;
   },
+  describe: describeSound,
   async score(songId: string, labels: string[]) {
     const song = (await listSongs()).find((saved) => saved.id === songId);
     if (!song) throw new Error("No such song");
