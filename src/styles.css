@@ -1685,15 +1685,16 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
+  opacity: 0.55;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transform: translate(0, 0);
-  transition: background-color 200ms, color 200ms;
+  transition: background-color 200ms, color 200ms, opacity 200ms;
 }
 .words-toggle:hover {
   color: var(--ink);
+  opacity: 1;
   background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 .words-toggle:focus {
@@ -1712,12 +1713,16 @@ input[type="range"]::-moz-range-thumb {
   flex: none;
 }
 .wt-arrow {
-  width: 16px;
-  height: 16px;
-  transition: transform 350ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  width: 17px;
+  height: 17px;
 }
-.song.lyrics-open .wt-arrow {
-  transform: rotate(180deg);
+.words-toggle .wt-arrow {
+  stroke-width: 1.8;
+}
+/* Open: the icon lights up */
+.song.lyrics-open .words-toggle {
+  color: var(--brand-light, #8d85ef);
+  opacity: 1;
 }
 .song.lyrics-open .words-panel {
   margin-top: 6px;
