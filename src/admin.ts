@@ -130,7 +130,6 @@ async function dashboard() {
       <details class="menu">
         <summary class="ghost" aria-label="More">•••</summary>
         <div class="menu-list">
-          <button id="new-code">Add another device (get a code)</button>
           <button id="add-key">Add a passkey device</button>
           <button id="reset">Reset all stats…</button>
           <button id="logout">Sign out</button>
@@ -162,12 +161,6 @@ async function dashboard() {
     } catch (error) {
       alertBox(String(error instanceof Error ? error.message : error));
     }
-  });
-  document.getElementById("new-code")!.addEventListener("click", async () => {
-    const res = await post("setup-code");
-    if (!res.ok) return alertBox("Couldn't make a code.");
-    const { code } = (await res.json()) as { code: string };
-    prompt("On the new device, open freeaimusicmaker.com/admin, choose \"New device? Add it with a setup code\" and enter this code. It works once, for 30 minutes.", code);
   });
   document.getElementById("reset")!.addEventListener("click", async () => {
     if (prompt("This deletes every visit and event so the stats start from zero. The waitlist and passkeys stay.\n\nType RESET to confirm.") !== "RESET") return;
