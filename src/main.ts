@@ -803,7 +803,11 @@ function finishAll() {
 // Nothing on the page uses it; it loads only when called from the console.
 let labWorker: Worker | undefined;
 let labCalls = 0;
+let labQuiet = false; // during a test run, songs are not listened to for their words
 (window as unknown as { __lab: unknown }).__lab = {
+  quiet(on: boolean) {
+    labQuiet = on;
+  },
   async score(songId: string, labels: string[]) {
     const song = (await listSongs()).find((saved) => saved.id === songId);
     if (!song) throw new Error("No such song");
@@ -1273,7 +1277,7 @@ function queueWords(song: SavedSong) {
 
 /** Listens to one song at a time, and never while a song is being made. */
 async function pumpWords() {
-  if (wordsBusy || activeJob || !wordsEnabled) return;
+  if (wordsBusy || activeJob || !wordsEnabled || labQuiet) return;
   const song = wordsQueue.shift();
   if (!song) return;
   wordsBusy = true;
