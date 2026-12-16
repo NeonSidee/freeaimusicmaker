@@ -28,6 +28,11 @@ export interface Tuning {
   readonly reference?: boolean | undefined;
   /** Fast kernels to hold back, e.g. "attention,vae". For tracking down a difference. */
   readonly fastOff?: string | undefined;
+  /** Test only: hand the "Sound" text to the AI exactly as typed. */
+  readonly rawSound?: boolean | undefined;
+  /** Test only: schedule shift (1 to 5) and number of steps. */
+  readonly shift?: number | undefined;
+  readonly steps?: number | undefined;
   /** Test only: push the song harder toward the "Sound" text (two passes per step). */
   readonly guidance?: number | undefined;
   /** Pretend the first attempt failed this way, to exercise the fallbacks. */

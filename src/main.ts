@@ -980,6 +980,9 @@ function tuning(): Tuning {
     reference: override.reference ?? (!FAST_ENGINE || referenceEngineRemembered()),
     fastOff: override.fastOff,
     guidance: override.guidance,
+    rawSound: override.rawSound,
+    shift: override.shift,
+    steps: override.steps,
     simulate: override.simulate,
   };
 }

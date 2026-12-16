@@ -433,7 +433,7 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
           throw tuning.simulate === "memory" ? new Error("out of memory (simulated)") : new FastPathError("simulated");
         }
         attempts += 1;
-        await generateOnce(job, settings, seed, reference, tuning.guidance);
+        await generateOnce(job, settings, seed, reference, tuning);
         return;
       } catch (error) {
         if (job.controller.signal.aborted && !job.lost) {
@@ -477,7 +477,8 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
   }
 }
 
-async function generateOnce(job: Job, settings: SongSettings, seed: number, reference: boolean, guidance?: number) {
+async function generateOnce(job: Job, settings: SongSettings, seed: number, reference: boolean, lab: Tuning) {
+  const guidance = lab.guidance;
   const jobId = job.id;
   post({ type: "stage", jobId, stage: "starting", completed: 0, total: 1 });
   profileSums = {};
@@ -504,7 +505,7 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, refe
     const request = {
       // Short descriptions ("hard metal") are filled in with what defines the genre;
       // measured: songs matched the genre asked for about three times as often
-      prompt: describeSound(settings.style, !instrumental).caption || "Catchy modern pop song",
+      prompt: (lab.rawSound ? settings.style.trim() : describeSound(settings.style, !instrumental).caption) || "Catchy modern pop song",
       lyrics: lyricsFor(settings),
       durationSeconds: settings.durationSeconds,
       seed,
@@ -537,7 +538,7 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, refe
     }
     result = await ace.generate({
       ...request,
-      schedule: settings.fast ? turboSchedule({ inferSteps: 4 }) : undefined,
+      schedule: settings.fast ? turboSchedule({ inferSteps: 4 }) : lab.shift || lab.steps ? turboSchedule({ shift: lab.shift, inferSteps: lab.steps }) : undefined,
       ...(guidance ? { guidance: new ApgGuidance({ scale: guidance }) } : {}),
       signal: job.controller.signal,
       onProgress,
