@@ -249,7 +249,9 @@ function updateFirstRunNote() {
   firstRunEl.hidden = need.total === 0 || Boolean(activeJob);
   // Rounded first, so the parts add up to the total shown
   const gb = (bytes: number) => Math.round(bytes / 1e8) / 10;
-  const main = gb(need.main), extra = gb(need.planner);
+  // The words that light up as they're sung come with the first download
+  const words = localStorage.getItem("songgen:wordsReady") === "1" ? 0 : 0.76e9;
+  const main = gb(need.main + (need.main > 0 ? words : 0)), extra = gb(need.planner);
   const lines: string[] = [];
   if (need.main > 0) lines.push(`The first song needs a one-time download (about ${main.toFixed(1)} GB), so it takes a few extra minutes. After that, songs start straight away.`);
   if (need.planner > 0) {
@@ -526,7 +528,6 @@ clearBtn.addEventListener("click", () => {
   localStorage.removeItem(readyKey("planner"));
   send({ type: "clearCache" });
   // The words helper is saved by its own library, in its own place
-  wordsEnabled = false;
   localStorage.removeItem(WORDS_KEY);
   wordsWorker?.terminate();
   wordsWorker = undefined;
@@ -1060,10 +1061,10 @@ function clock(seconds: number) {
 // A listening model (Whisper) hears each finished song and notes when every
 // word is sung. It is a one-time extra download, so the first time it waits
 // for the person to ask; after that every new song is listened to by itself.
-const WORDS_KEY = "songgen:words";
+const WORDS_KEY = "songgen:wordsReady"; // set once the word follower is saved
 const WORDS_CACHE = "transformers-cache";
-const WORDS_SIZE = 0.76e9;
-let wordsEnabled = localStorage.getItem(WORDS_KEY) === "1";
+// Part of the one-time download: every song with words gets them lit up
+const wordsEnabled = true;
 let wordsWorker: Worker | undefined;
 let wordsBusy = false;
 let wordsLoading: { loaded: number; total: number } | undefined;
@@ -1137,6 +1138,8 @@ async function pumpWords() {
       getWordsWorker().postMessage(request, [audio.buffer]);
     });
     wordsLoading = undefined;
+    localStorage.setItem(WORDS_KEY, "1");
+    updateFirstRunNote();
     const done = { ...song, heard: words };
     await attachHeard(song.id, words);
     songNodes.get(song.id)?.words?.setSong(done);
@@ -1152,15 +1155,8 @@ async function pumpWords() {
 }
 
 // Songs made before a reload, or before the helper was ready, get their turn too
-if (wordsEnabled) window.setTimeout(() => void listSongs().then((songs) => songs.forEach(queueWords)), 4000);
+window.setTimeout(() => void listSongs().then((songs) => songs.forEach(queueWords)), 4000);
 
-function enableWords() {
-  wordsEnabled = true;
-  localStorage.setItem(WORDS_KEY, "1");
-  track("words_on");
-  // Newest songs first, so the one just made lights up soonest
-  void listSongs().then((songs) => songs.forEach(queueWords));
-}
 
 interface WordsBlock {
   el: HTMLElement;
@@ -1282,17 +1278,6 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     }
     if (failed) {
       status.textContent = "The words couldn't be followed in this one.";
-      return;
-    }
-    if (!wordsEnabled) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "link-btn";
-      button.textContent = "Light up the words as they're sung";
-      const note = document.createElement("span");
-      note.textContent = ` One-time download, about ${formatGb(WORDS_SIZE)}.`;
-      button.addEventListener("click", enableWords);
-      status.append(button, note);
       return;
     }
     const queued = wordsQueue.some((s) => s.id === song.id);
