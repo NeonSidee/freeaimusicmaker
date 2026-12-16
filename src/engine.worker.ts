@@ -469,7 +469,23 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, refe
       audioCodes: undefined as string | undefined,
     };
     if (settings.plan && !instrumental) {
-      Object.assign(request, await planSong(ace, job, settings, seed, request, onProgress));
+      // Planning takes a while and uses no network. On a card with room for
+      // both, the music model loads (and, the first time, downloads) meanwhile
+      // instead of waiting its turn.
+      const head =
+        activeTier === "max" && !reference
+          ? prewarmTextToMusic(device, sourcesFor(settings.model), { signal: job.controller.signal }).catch((error) => {
+              if (!job.controller.signal.aborted) console.warn("Head start stopped", error);
+            })
+          : undefined;
+      try {
+        Object.assign(request, await planSong(ace, job, settings, seed, request, onProgress));
+      } finally {
+        if (head) {
+          onProgress("conditioning", 0, 1);
+          await head;
+        }
+      }
     } else if (ace.lmLoaded) {
       ace.unloadLm();
     }

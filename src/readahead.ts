@@ -8,7 +8,7 @@
 import type { ModelFileInfo, ModelSource } from "@zeon.net/ace-step-webgpu/core";
 
 const CHUNK = 16 * 1024 * 1024; // 16 MiB per request
-const AHEAD = 12; // chunks kept in flight / buffered ahead (~192 MiB)
+const AHEAD = 24; // chunks kept in flight / buffered ahead (~384 MiB), so the line stays busy while the engine is
 const PARALLEL = 6; // simultaneous requests
 const SMALL = 1024 * 1024; // tiny reads (headers) go straight through
 // Files this small are read tensor by tensor, hundreds of tiny reads that would

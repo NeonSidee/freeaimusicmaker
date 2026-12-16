@@ -1327,7 +1327,13 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     }
   };
   const slide = (t: number) => {
-    const show = timed.length > 0 && (!audio.paused || audio.currentTime > 0.05);
+    const k = current;
+    const a = k >= 0 ? timed[k] : undefined;
+    const b = timed[k + 1];
+    // Only while someone is singing: from a second before a line to a moment after it
+    const started = !audio.paused || audio.currentTime > 0.05;
+    const singing = (a !== undefined && t < a.e + 1.2) || (b !== undefined && b.s - t < 1);
+    const show = timed.length > 0 && started && singing;
     ticker.hidden = !show;
     meta.hidden = show;
     if (!show) return;
@@ -1336,13 +1342,15 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
       measuredWidth = width;
       centers = timed.map((w) => w.tick.offsetLeft + w.tick.offsetWidth / 2);
     }
-    // Glide between words in step with the singing
+    // Glide from word to word in step with the singing; after a pause, the
+    // next line slides in during its last second
     let pos = centers[0] ?? 0;
-    const k = current;
-    if (k >= 0) {
-      const a = timed[k]!, b = timed[k + 1];
+    if (a) {
       pos = centers[k]!;
-      if (b && b.s > a.s) pos += (centers[k + 1]! - centers[k]!) * Math.min(1, Math.max(0, (t - a.s) / (b.s - a.s)));
+      if (b && b.s > a.s) {
+        const from = b.s - a.e > 1 ? b.s - 1 : a.s;
+        pos += (centers[k + 1]! - centers[k]!) * Math.min(1, Math.max(0, (t - from) / (b.s - from)));
+      }
     }
     track.style.transform = `translateX(${Math.round((width / 2 - pos) * 10) / 10}px)`;
   };

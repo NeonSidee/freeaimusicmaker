@@ -2024,3 +2024,28 @@ input[type="range"]::-moz-range-thumb {
 #first-run {
   white-space: pre-line;
 }
+
+.cancel-x {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, #ef4444 14%, transparent);
+  color: #ef5350;
+  cursor: pointer;
+}
+.cancel-x:hover {
+  background: color-mix(in srgb, #ef4444 26%, transparent);
+}
+.cancel-x svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
