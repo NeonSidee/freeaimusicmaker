@@ -2068,15 +2068,15 @@ input[type="range"]::-moz-range-thumb {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  /* Minimal: a light grey cross; it turns red only when pointed at */
+  /* Minimal: just a red cross, light enough to stand out on the dark card */
   background: transparent;
-  color: var(--muted);
+  color: #f87171;
   cursor: pointer;
   transition: color 120ms, background-color 120ms;
 }
 .cancel-x:hover {
-  color: #f87171;
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: #fca5a5;
+  background: color-mix(in srgb, #ef4444 14%, transparent);
 }
 .cancel-x:focus-visible {
   outline: 2px solid var(--brand);
