@@ -1662,3 +1662,62 @@ input[type="range"]::-moz-range-thumb {
 .plan-toggle:has(input:disabled) {
   opacity: 0.55;
 }
+
+/* ---------- words lit up as they're sung ---------- */
+.song-words {
+  margin-top: 14px;
+  text-align: center;
+}
+.words-sheet {
+  max-height: 11.5em;
+  overflow-y: auto;
+  padding: 4px 6px;
+  scrollbar-width: thin;
+  line-height: 1.55;
+}
+.words-line {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+  transition: color 200ms;
+}
+.words-line.active {
+  color: var(--ink);
+}
+.words-tag {
+  margin: 10px 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0.75;
+}
+.words-tag:first-child {
+  margin-top: 0;
+}
+.is-timed .word {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 1px;
+  transition: color 120ms, background-color 120ms;
+}
+.is-timed .word.done {
+  color: var(--ink);
+}
+.is-timed .word.now {
+  color: #fff;
+  background: var(--brand);
+}
+.is-timed .word.missed {
+  opacity: 0.45;
+  text-decoration: line-through;
+  cursor: default;
+}
+.words-status {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+.words-status:empty {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .words-line, .is-timed .word { transition: none; }
+}

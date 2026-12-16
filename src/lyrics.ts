@@ -66,7 +66,9 @@ export function singingSeconds(text: string, bpm?: number): number {
   let total = 0;
   for (const line of sung) total += Math.max(phrase, syllables(line) / 3.2 + 0.8);
   const sections = Math.max(1, lines.length - sung.length);
-  return total + (sections - 1) * 3 + 8;
+  // Tested on 50 songs: lines went missing well into the plain estimate, so it
+  // carries a fifth more room.
+  return (total + (sections - 1) * 3 + 8) * 1.2;
 }
 
 const SCRIPTS: [RegExp, string[]][] = [
@@ -94,4 +96,173 @@ export function languagesForScript(text: string): string[] {
     if ((sung.match(pattern)?.length ?? 0) > letters * 0.5) return languages;
   }
   return [];
+}
+
+// ---------- words as they are sung ----------
+
+/** A word the listening model heard, with its time in the song (seconds). */
+export interface HeardWord {
+  readonly t: string;
+  readonly s: number;
+  readonly e: number;
+}
+
+/** A lyric word with the time it is sung; no time when it seems to be skipped. */
+export interface TimedWord {
+  readonly text: string;
+  s?: number;
+  e?: number;
+}
+
+export interface TimedLine {
+  /** A section name like "Chorus", shown as a small label. */
+  readonly tag?: string;
+  readonly words: TimedWord[];
+}
+
+const plain = (word: string) => word.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/['\u2019]/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length]!;
+}
+
+/** Close enough to be the same sung word ("sittin" for "sitting"). */
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return a !== "";
+  if (a.length < 4 || b.length < 4) return false;
+  return editDistance(a, b) <= (Math.min(a.length, b.length) >= 7 ? 2 : 1);
+}
+
+/**
+ * Times for every lyric word. Words the model heard anchor the lyrics in order;
+ * words between anchors are spread over the time between them, by length. Where
+ * there is no room for them (anchors almost back to back), they were not sung.
+ */
+export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeconds: number): TimedLine[] {
+  const lines: TimedLine[] = [];
+  for (const raw of tidyLyrics(lyrics).split("\n")) {
+    const line = raw.trim();
+    if (line === "") continue;
+    if (isTag(line)) {
+      lines.push({ tag: line.slice(1, -1), words: [] });
+      continue;
+    }
+    lines.push({ words: line.split(/\s+/).map((text) => ({ text })) });
+  }
+  const flat = lines.flatMap((line, l) => line.words.map((word) => ({ word, line: l, key: plain(word.text) })));
+  const ears = heard.map((h) => ({ ...h, key: plain(h.t) })).filter((h) => h.key !== "" && h.e >= h.s);
+  if (flat.length === 0 || ears.length === 0) return lines;
+
+  // Longest common run, in order
+  const n = flat.length, m = ears.length;
+  const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      dp[i]![j] = sameWord(flat[i]!.key, ears[j]!.key) ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+  const anchor: (HeardWord | undefined)[] = new Array(n).fill(undefined);
+  for (let i = 0, j = 0; i < n && j < m; ) {
+    if (sameWord(flat[i]!.key, ears[j]!.key) && dp[i]![j] === dp[i + 1]![j + 1]! + 1) {
+      anchor[i] = ears[j];
+      i++;
+      j++;
+    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) i++;
+    else j++;
+  }
+  const anchored = anchor.flatMap((a, i) => (a ? [i] : []));
+  if (anchored.length === 0) return lines;
+  for (const i of anchored) {
+    flat[i]!.word.s = anchor[i]!.s;
+    flat[i]!.word.e = Math.max(anchor[i]!.e, anchor[i]!.s + 0.12);
+  }
+
+  const STEP = 0.4; // a usual sung word, for words next to an anchor
+  const MIN = 0.12; // less than this per word: they were not sung
+  const weight = (i: number) => Math.max(2, flat[i]!.key.length);
+  /** Spread words from..to (inclusive) over start..end; leave them untimed if it can't fit. */
+  const spread = (from: number, to: number, start: number, end: number) => {
+    if (to < from) return;
+    const count = to - from + 1;
+    if (end - start < count * MIN) return;
+    let total = 0;
+    for (let i = from; i <= to; i++) total += weight(i);
+    let at = start;
+    for (let i = from; i <= to; i++) {
+      const length = ((end - start) * weight(i)) / total;
+      flat[i]!.word.s = at;
+      flat[i]!.word.e = at + length;
+      at += length;
+    }
+  };
+  /** Whole lines nobody was heard in: each gets an equal share of the time, sung at an easy pace from its start. */
+  const spreadLines = (from: number, to: number, start: number, end: number) => {
+    if (to < from) return;
+    const groups: [number, number][] = [];
+    for (let i = from; i <= to; i++) {
+      const g = groups[groups.length - 1];
+      if (g && flat[g[1]]!.line === flat[i]!.line) g[1] = i;
+      else groups.push([i, i]);
+    }
+    const slot = (end - start) / groups.length;
+    groups.forEach(([a, b], k) => {
+      const at = start + k * slot;
+      spread(a, b, at, at + Math.min(slot, (b - a + 1) * STEP * 1.2));
+    });
+  };
+  /** Words leading up to an anchor in its own line, sung just before it. */
+  const before = (from: number, to: number, end: number, floor: number) => {
+    const count = to - from + 1;
+    if (count <= 0) return end;
+    const start = Math.max(floor, end - count * STEP);
+    spread(from, to, start, end);
+    return start;
+  };
+  /** Words after an anchor in its own line, sung just after it. */
+  const after = (from: number, to: number, start: number, ceiling: number) => {
+    const count = to - from + 1;
+    if (count <= 0) return start;
+    const end = Math.min(ceiling, start + count * STEP);
+    spread(from, to, start, end);
+    return end;
+  };
+
+  // Before the first anchor: its own line just before it, earlier lines before that
+  const first = anchored[0]!;
+  let lineStart = first;
+  while (lineStart > 0 && flat[lineStart - 1]!.line === flat[first]!.line) lineStart--;
+  const head = before(lineStart, first - 1, flat[first]!.word.s!, 0);
+  if (lineStart > 0) spreadLines(0, lineStart - 1, Math.max(0, head - lineStart * 0.5), head);
+
+  // Between anchors
+  for (let k = 0; k + 1 < anchored.length; k++) {
+    const a = anchored[k]!, b = anchored[k + 1]!;
+    if (b === a + 1) continue;
+    const start = flat[a]!.word.e!, end = Math.max(start, flat[b]!.word.s!);
+    if (flat[a]!.line === flat[b]!.line) {
+      spread(a + 1, b - 1, start, end);
+      continue;
+    }
+    let tailEnd = a + 1;
+    while (tailEnd < b && flat[tailEnd]!.line === flat[a]!.line) tailEnd++;
+    let headStart = b;
+    while (headStart > tailEnd && flat[headStart - 1]!.line === flat[b]!.line) headStart--;
+    const x = after(a + 1, tailEnd - 1, start, end);
+    const y = before(headStart, b - 1, end, x);
+    spreadLines(tailEnd, headStart - 1, x, y);
+  }
+
+  // After the last anchor: the rest of its line, then later lines
+  const last = anchored[anchored.length - 1]!;
+  let lineEnd = last;
+  while (lineEnd + 1 < n && flat[lineEnd + 1]!.line === flat[last]!.line) lineEnd++;
+  const end = Math.max(flat[last]!.word.e!, songSeconds);
+  const tail = after(last + 1, lineEnd, flat[last]!.word.e!, end);
+  if (lineEnd + 1 < n) spreadLines(lineEnd + 1, n - 1, tail, Math.min(end, tail + (n - 1 - lineEnd) * 0.5));
+  return lines;
 }

@@ -1,4 +1,5 @@
 // Songs are kept in this browser (IndexedDB) so a refresh doesn't lose them.
+import type { HeardWord } from "./lyrics";
 import type { SongSettings } from "./protocol";
 
 export interface SavedSong {
@@ -11,6 +12,8 @@ export interface SavedSong {
   readonly wav: Blob;
   /** Made in the background after the song; absent until then. */
   readonly mp3?: Blob | undefined;
+  /** When each word was heard in the song; absent until it has been listened to. */
+  readonly heard?: readonly HeardWord[] | undefined;
 }
 
 const DB_NAME = "songgen";
@@ -59,6 +62,16 @@ export async function attachMp3(id: string, mp3: Blob): Promise<void> {
     if (song) await run("readwrite", (s) => s.put({ ...song, mp3 }));
   } catch (error) {
     console.warn("Could not save the MP3 to history", error);
+  }
+}
+
+/** Add the heard words to a saved song. */
+export async function attachHeard(id: string, heard: readonly HeardWord[]): Promise<void> {
+  try {
+    const song = await run<SavedSong | undefined>("readonly", (s) => s.get(id) as IDBRequest<SavedSong | undefined>);
+    if (song) await run("readwrite", (s) => s.put({ ...song, heard }));
+  } catch (error) {
+    console.warn("Could not save the word timing", error);
   }
 }
 

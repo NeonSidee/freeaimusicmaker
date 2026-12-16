@@ -1,11 +1,12 @@
 import "@fontsource-variable/bricolage-grotesque/opsz.css";
 import "@fontsource-variable/instrument-sans";
 import { inspectWebGpuSupport } from "@zeon.net/ace-step-webgpu";
-import { attachMp3, deleteSong, listSongs, saveSong, titleFor, type SavedSong } from "./history";
+import { attachHeard, attachMp3, deleteSong, listSongs, saveSong, titleFor, type SavedSong } from "./history";
+import type { WordsReply, WordsRequest } from "./words.worker";
 import type { Mp3Reply, Mp3Request } from "./mp3.worker";
 import { CACHE_NAME } from "./cache";
 import { nextExample } from "./examples";
-import { languagesForScript, singingSeconds } from "./lyrics";
+import { alignWords, languagesForScript, singingSeconds, type HeardWord } from "./lyrics";
 import { MODELS, PLANNER_APPROX_BYTES, PLANNER_EXTRA_BYTES, PLANNER_MARKER, SHARED_APPROX_BYTES, formatGb, type ModelId } from "./models";
 import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
 import { memoryTier, rememberTier, rendererName } from "./tier";
@@ -409,7 +410,7 @@ async function updateStorage() {
   if (deleting) return;
   try {
     Object.assign(saved, await readSaved());
-    const bytes = saved.standard + saved.hq + saved.shared + saved.planner;
+    const bytes = saved.standard + saved.hq + saved.shared + saved.planner + (await wordsCacheBytes());
     const any = bytes > 20e6;
     storageLineEl.hidden = !any;
     if (!any) return;
@@ -449,6 +450,13 @@ clearBtn.addEventListener("click", () => {
   for (const model of Object.keys(MODELS)) localStorage.removeItem(readyKey(model as ModelId));
   localStorage.removeItem(readyKey("planner"));
   send({ type: "clearCache" });
+  // The words helper is saved by its own library, in its own place
+  wordsEnabled = false;
+  localStorage.removeItem(WORDS_KEY);
+  wordsWorker?.terminate();
+  wordsWorker = undefined;
+  void caches.delete(WORDS_CACHE).catch(() => {});
+  for (const node of songNodes.values()) node.words?.refresh();
 });
 
 // ---------- generating ----------
@@ -630,6 +638,7 @@ function onWorkerMessage(message: FromWorker) {
         wav: message.wav,
       };
       void makeMp3(song);
+      queueWords(song);
       void saveSong(song)
         .then(() => renderSongs(job.id))
         .then(() => {
@@ -664,6 +673,7 @@ function failJob(message: string) {
 function finishAll() {
   activeJob = undefined;
   setBusy(false);
+  void pumpWords();
   updateFirstRunNote();
   void updateStorage();
   scheduleRelease();
@@ -955,6 +965,7 @@ interface SongNode {
   li: HTMLLIElement;
   audio: HTMLAudioElement;
   urls: string[];
+  words?: WordsBlock | undefined;
 }
 const songNodes = new Map<string, SongNode>();
 
@@ -964,6 +975,261 @@ function slug(text: string) {
 function clock(seconds: number) {
   const s = Math.round(seconds);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// ---------- words lit up as they're sung ----------
+
+// A listening model (Whisper) hears each finished song and notes when every
+// word is sung. It is a one-time extra download, so the first time it waits
+// for the person to ask; after that every new song is listened to by itself.
+const WORDS_KEY = "songgen:words";
+const WORDS_CACHE = "transformers-cache";
+const WORDS_SIZE = 0.76e9;
+let wordsEnabled = localStorage.getItem(WORDS_KEY) === "1";
+let wordsWorker: Worker | undefined;
+let wordsBusy = false;
+let wordsLoading: { loaded: number; total: number } | undefined;
+const wordsQueue: SavedSong[] = [];
+const wordsWaiting = new Map<string, { resolve: (words: HeardWord[]) => void; reject: (error: Error) => void }>();
+
+const sungLyrics = (song: SavedSong) => !song.settings.instrumental && song.settings.lyrics.trim() !== "";
+
+async function wordsCacheBytes(): Promise<number> {
+  try {
+    if (!(await caches.has(WORDS_CACHE))) return 0;
+    const cache = await caches.open(WORDS_CACHE);
+    let total = 0;
+    for (const request of await cache.keys()) total += Number((await cache.match(request))?.headers.get("content-length") ?? 0);
+    return total;
+  } catch {
+    return 0;
+  }
+}
+
+function getWordsWorker(): Worker {
+  if (!wordsWorker) {
+    wordsWorker = new Worker(new URL("./words.worker.ts", import.meta.url), { type: "module" });
+    wordsWorker.onmessage = (event: MessageEvent<WordsReply>) => {
+      const message = event.data;
+      if (message.type === "progress") {
+        wordsLoading = { loaded: message.loaded, total: message.total };
+        for (const node of songNodes.values()) node.words?.refresh();
+      } else if (message.type === "words") {
+        wordsWaiting.get(message.id)?.resolve(message.words);
+        wordsWaiting.delete(message.id);
+      } else if (message.type === "error" && message.id) {
+        wordsWaiting.get(message.id)?.reject(new Error(message.message));
+        wordsWaiting.delete(message.id);
+      }
+    };
+  }
+  return wordsWorker;
+}
+
+/** 16 kHz mono, what the listening model takes. */
+async function songAt16k(wav: Blob): Promise<Float32Array> {
+  const decoder = new OfflineAudioContext(1, 16000, 16000);
+  const buffer = await decoder.decodeAudioData(await wav.arrayBuffer());
+  const out = new Float32Array(buffer.length);
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < data.length; i++) out[i]! += data[i]! / buffer.numberOfChannels;
+  }
+  return out;
+}
+
+function queueWords(song: SavedSong) {
+  if (!wordsEnabled || song.heard || !sungLyrics(song) || wordsQueue.some((s) => s.id === song.id)) return;
+  wordsQueue.push(song);
+  void pumpWords();
+}
+
+/** Listens to one song at a time, and never while a song is being made. */
+async function pumpWords() {
+  if (wordsBusy || activeJob || !wordsEnabled) return;
+  const song = wordsQueue.shift();
+  if (!song) return;
+  wordsBusy = true;
+  songNodes.get(song.id)?.words?.refresh();
+  try {
+    const audio = await songAt16k(song.wav);
+    const words = await new Promise<HeardWord[]>((resolve, reject) => {
+      wordsWaiting.set(song.id, { resolve, reject });
+      const request: WordsRequest = { type: "listen", id: song.id, audio, language: song.settings.language || "en" };
+      getWordsWorker().postMessage(request, [audio.buffer]);
+    });
+    wordsLoading = undefined;
+    const done = { ...song, heard: words };
+    await attachHeard(song.id, words);
+    songNodes.get(song.id)?.words?.setSong(done);
+    track("words", { seconds: Math.round(song.durationSeconds), heard: words.length });
+  } catch (error) {
+    console.warn("Could not follow the words", error);
+    songNodes.get(song.id)?.words?.fail();
+  } finally {
+    wordsBusy = false;
+    void updateStorage();
+    void pumpWords();
+  }
+}
+
+function enableWords() {
+  wordsEnabled = true;
+  localStorage.setItem(WORDS_KEY, "1");
+  track("words_on");
+  // Newest songs first, so the one just made lights up soonest
+  void listSongs().then((songs) => songs.forEach(queueWords));
+}
+
+interface WordsBlock {
+  el: HTMLElement;
+  setSong(song: SavedSong): void;
+  refresh(): void;
+  fail(): void;
+}
+
+function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
+  let song = initial;
+  let failed = false;
+  const el = document.createElement("div");
+  el.className = "song-words";
+  const sheet = document.createElement("div");
+  sheet.className = "words-sheet";
+  const status = document.createElement("p");
+  status.className = "words-status small";
+  el.append(sheet, status);
+
+  let timed: { span: HTMLSpanElement; line: HTMLElement; s: number; e: number }[] = [];
+  let current = -1;
+  let currentLine: HTMLElement | undefined;
+
+  const render = () => {
+    sheet.replaceChildren();
+    timed = [];
+    current = -1;
+    currentLine = undefined;
+    const lines = alignWords(song.settings.lyrics, song.heard ?? [], song.durationSeconds);
+    const anyTimed = lines.some((line) => line.words.some((w) => w.s !== undefined));
+    for (const line of lines) {
+      if (line.tag !== undefined) {
+        const tag = document.createElement("p");
+        tag.className = "words-tag";
+        tag.textContent = line.tag;
+        sheet.append(tag);
+        continue;
+      }
+      const p = document.createElement("p");
+      p.className = "words-line";
+      line.words.forEach((word, i) => {
+        const span = document.createElement("span");
+        span.className = "word";
+        span.textContent = word.text;
+        if (word.s !== undefined && word.e !== undefined) {
+          const s = word.s;
+          timed.push({ span, line: p, s, e: word.e });
+          span.addEventListener("click", () => {
+            audio.currentTime = s;
+            paint();
+          });
+        } else if (anyTimed) {
+          span.classList.add("missed");
+          span.title = "Not heard in the song";
+        }
+        p.append(span);
+        if (i < line.words.length - 1) p.append(" ");
+      });
+      sheet.append(p);
+    }
+    timed.sort((a, b) => a.s - b.s);
+    el.classList.toggle("is-timed", anyTimed);
+    refresh();
+    paint();
+  };
+
+  const refresh = () => {
+    status.replaceChildren();
+    if (song.heard) {
+      if (!el.classList.contains("is-timed")) status.textContent = "The words couldn't be followed in this one.";
+      return;
+    }
+    if (failed) {
+      status.textContent = "The words couldn't be followed in this one.";
+      return;
+    }
+    if (!wordsEnabled) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "link-btn";
+      button.textContent = "Light up the words as they're sung";
+      const note = document.createElement("span");
+      note.textContent = ` One-time download, about ${formatGb(WORDS_SIZE)}.`;
+      button.addEventListener("click", enableWords);
+      status.append(button, note);
+      return;
+    }
+    const queued = wordsQueue.some((s) => s.id === song.id);
+    if (wordsLoading && wordsLoading.total > 0 && wordsLoading.loaded < wordsLoading.total) {
+      status.textContent = `Getting the word follower ready: ${Math.floor((wordsLoading.loaded / wordsLoading.total) * 100)}%`;
+    } else status.textContent = queued ? "Waiting to follow the words…" : "Following the words…";
+  };
+
+  // Light the word being sung, dim the ones already sung, keep the line in view
+  const paint = () => {
+    if (timed.length === 0) return;
+    const t = audio.currentTime;
+    let lo = 0, hi = timed.length - 1, found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (timed[mid]!.s <= t) {
+        found = mid;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    if (found !== current) {
+      const from = Math.min(found, current), to = Math.max(found, current);
+      for (let i = Math.max(0, from); i <= to; i++) timed[i]!.span.classList.toggle("done", i < found);
+      if (current >= 0) timed[current]!.span.classList.remove("now");
+      current = found;
+    }
+    const word = timed[current];
+    const singing = word !== undefined && t < word.e + 0.35;
+    if (word) word.span.classList.toggle("now", singing);
+    const line = word?.line;
+    if (line !== currentLine) {
+      currentLine?.classList.remove("active");
+      line?.classList.add("active");
+      currentLine = line;
+      if (line && !audio.paused) sheet.scrollTo({ top: line.offsetTop - sheet.clientHeight / 2 + line.offsetHeight / 2, behavior: "smooth" });
+    }
+  };
+  let frame = 0;
+  const loop = () => {
+    paint();
+    frame = audio.paused ? 0 : requestAnimationFrame(loop);
+  };
+  audio.addEventListener("play", () => {
+    if (!frame) frame = requestAnimationFrame(loop);
+    // An older song gets listened to the first time it is played
+    queueWords(song);
+  });
+  audio.addEventListener("seeked", paint);
+  audio.addEventListener("timeupdate", () => {
+    if (audio.paused) paint();
+  });
+
+  render();
+  return {
+    el,
+    setSong(next) {
+      song = next;
+      render();
+    },
+    refresh,
+    fail() {
+      failed = true;
+      refresh();
+    },
+  };
 }
 
 // ---------- MP3s, made in the background ----------
@@ -1028,7 +1294,7 @@ function buildSong(song: SavedSong): SongNode {
   const meta = document.createElement("p");
   meta.className = "meta";
   const style = song.settings.style.trim() || (song.settings.instrumental ? "Instrumental" : "Pop");
-  meta.textContent = `${clock(song.durationSeconds)}, ${style.length > 70 ? `${style.slice(0, 69)}…` : style}`;
+  meta.textContent = style.length > 70 ? `${style.slice(0, 69)}…` : style;
   meta.title = `Seed ${song.seed}`;
   info.append(title, meta);
 
@@ -1067,8 +1333,10 @@ function buildSong(song: SavedSong): SongNode {
   const body = document.createElement("div");
   body.className = "song-body";
   body.append(info, player);
+  const words = sungLyrics(song) ? wordsBlock(song, audio) : undefined;
+  if (words) body.append(words.el);
   li.append(body, actions);
-  return { li, audio, urls: [wavUrl] };
+  return { li, audio, urls: [wavUrl], words };
 }
 
 // File icons: a page with a folded corner, the format written on it

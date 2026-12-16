@@ -6,7 +6,7 @@ import { isBot, readUserAgent } from "../_lib/ua";
 const TYPES = new Set([
   "view", "gpu", "make", "done", "fail", "cancel", "setup_start", "setup_done",
   "download", "play", "example", "delete_cache", "theme", "show_more",
-  "plan", "fit_fix",
+  "plan", "fit_fix", "words", "words_on",
 ]);
 
 function cleanProps(input: unknown): string | null {
