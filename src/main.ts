@@ -1186,22 +1186,29 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   let failed = false;
   const el = document.createElement("div");
   el.className = "song-words";
+  // Closed: a small arrow under the line of lyrics. Open: the arrow turns into
+  // a "Lyrics" heading with an X, and the full lyrics unfold beneath it.
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "words-toggle";
   toggle.setAttribute("aria-expanded", "false");
   toggle.setAttribute("aria-label", "Show lyrics");
-  toggle.title = "Lyrics";
-  toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+  toggle.innerHTML =
+    '<svg class="wt-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+    '<span class="wt-label">Lyrics</span>' +
+    '<svg class="wt-close" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
   const panel = document.createElement("div");
   panel.className = "words-panel";
-  panel.hidden = true;
+  const panelInner = document.createElement("div");
+  panelInner.className = "words-panel-inner";
+  panel.append(panelInner);
+  let panelOpen = false;
   toggle.addEventListener("click", () => {
-    const open = panel.hidden;
-    panel.hidden = !open;
-    toggle.setAttribute("aria-expanded", String(open));
-    toggle.setAttribute("aria-label", open ? "Hide lyrics" : "Show lyrics");
-    if (open) {
+    panelOpen = !panelOpen;
+    el.classList.toggle("is-open", panelOpen);
+    toggle.setAttribute("aria-expanded", String(panelOpen));
+    toggle.setAttribute("aria-label", panelOpen ? "Hide lyrics" : "Show lyrics");
+    if (panelOpen) {
       currentLine = undefined;
       paint();
     }
@@ -1210,7 +1217,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   sheet.className = "words-sheet";
   const status = document.createElement("p");
   status.className = "words-status small";
-  panel.append(sheet, status);
+  panelInner.append(sheet, status);
   el.append(toggle, panel);
 
   // While the song plays, the line under the title becomes a strip of the
@@ -1363,7 +1370,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
       currentLine?.classList.remove("active");
       line?.classList.add("active");
       currentLine = line;
-      if (line && !panel.hidden) sheet.scrollTo({ top: line.offsetTop - sheet.clientHeight / 2 + line.offsetHeight / 2, behavior: "smooth" });
+      if (line && panelOpen) sheet.scrollTo({ top: line.offsetTop - sheet.clientHeight / 2 + line.offsetHeight / 2, behavior: "smooth" });
     }
   };
   // Where the strip should sit for a word: its whole line in the middle, so
@@ -1582,7 +1589,7 @@ function buildSong(song: SavedSong): SongNode {
   body.className = "song-body";
   body.append(info, player);
   const words = sungLyrics(song) ? wordsBlock(song, audio, meta) : undefined;
-  if (words) body.append(words.el);
+  if (words) body.insertBefore(words.el, player);
   li.append(seed, body, actions);
   return {
     li,
