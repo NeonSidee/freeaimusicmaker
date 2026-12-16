@@ -16,6 +16,10 @@ export interface SavedSong {
   readonly heard?: readonly HeardWord[] | undefined;
   /** When someone is singing, from the voice on its own; absent on songs followed the old way. */
   readonly voiced?: Voiced | undefined;
+  /** How long this device took to make it, in ms; absent on older songs. */
+  readonly makeMs?: number | undefined;
+  /** The first song also downloaded the music AI, which is in makeMs. */
+  readonly withDownload?: boolean | undefined;
   /** Which way of following the words made `heard`; older ways get redone. */
   readonly wordsVersion?: number | undefined;
 }

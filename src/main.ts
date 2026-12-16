@@ -774,6 +774,8 @@ function onWorkerMessage(message: FromWorker) {
         seed: message.seed,
         durationSeconds: message.durationSeconds,
         wav: message.wav,
+        makeMs: Math.round(performance.now() - job.started),
+        withDownload: downloadedBytes > 5e6 || undefined,
       };
       void makeMp3(song);
       queueWords(song);
@@ -1762,6 +1764,16 @@ function buildSong(song: SavedSong): SongNode {
   const words = sungLyrics(song) ? wordsBlock(song, audio, meta) : undefined;
   if (words) body.insertBefore(words.el, player);
   li.append(seed, body, actions);
+  if (song.makeMs) {
+    // How long it took on this device: a little more visible than the seed
+    const time = document.createElement("span");
+    time.className = "song-time";
+    const secs = song.makeMs / 1000;
+    const took = secs < 60 ? `${secs < 10 ? secs.toFixed(1) : Math.round(secs)} s` : `${Math.floor(secs / 60)} min ${Math.round(secs % 60)} s`;
+    time.textContent = `Made in ${took}${song.withDownload ? " with the download" : ""}`;
+    time.title = "How long this song took to make on this device";
+    li.prepend(time);
+  }
   return {
     li,
     audio,
