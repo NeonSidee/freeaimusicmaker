@@ -53,11 +53,6 @@ export const onRequest: PagesFunction<Env> = async (context) => {
   const passkeys = (await env.DB.prepare("SELECT * FROM passkeys").all<PasskeyRow>()).results;
 
   // ---- status: what the sign-in screen should offer ----
-  if (path === "status" && method === "GET") {
-    return json({ signedIn: await signedIn(request, env), hasPasskey: passkeys.length > 0, setupReady: Boolean(await setting(env, "setup_code_hash")) });
-  }
-
-  // ---- add a passkey: with the one-time setup code, or while signed in ----
   // One extra device code for the owner's Mac (16 Dec 2026), asked for in chat. Works once, until it expires.
   const BOOT_HASH = "3a64b32f9c9e5dffb665e320ce133a5898cc057c1574963cbf1d52ae52a1429e";
   if (Date.now() < 1797403180000 && !(await setting(env, "boot_used_3a64b32f")) && !(await setting(env, "setup_code_hash"))) {
@@ -67,6 +62,11 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('boot_used_3a64b32f', '1')"),
     ]);
   }
+  if (path === "status" && method === "GET") {
+    return json({ signedIn: await signedIn(request, env), hasPasskey: passkeys.length > 0, setupReady: Boolean(await setting(env, "setup_code_hash")) });
+  }
+
+  // ---- add a passkey: with the one-time setup code, or while signed in ----
   if (path.startsWith("register/") && Number((await setting(env, "setup_code_until")) ?? Infinity) < Date.now()) {
     await env.DB.prepare("DELETE FROM settings WHERE key IN ('setup_code_hash', 'setup_code_until')").run();
   }
