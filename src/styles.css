@@ -1649,18 +1649,16 @@ input[type="range"]::-moz-range-thumb {
   opacity: 0.35;
   text-decoration: line-through;
 }
-.plan-toggle {
-  margin-bottom: 1.1rem;
-  align-items: flex-start;
+.sheet-foot {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  column-gap: 22px;
 }
-.plan-toggle input {
-  margin-top: 0.15rem;
+.sheet-foot .example-btn {
+  margin-left: auto;
 }
-.plan-toggle .toggle-hint {
-  max-width: 60ch;
-}
-.plan-toggle:has(input:disabled) {
-  opacity: 0.55;
+.plan-toggle.is-off {
+  opacity: 0.45;
 }
 
 /* ---------- words lit up as they're sung ---------- */

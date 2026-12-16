@@ -25,7 +25,6 @@ const keyEl = $<HTMLSelectElement>("key");
 const speedEl = $<HTMLSelectElement>("speed");
 const seedEl = $<HTMLInputElement>("seed");
 const planEl = $<HTMLInputElement>("plan");
-const planHintEl = $<HTMLSpanElement>("plan-hint");
 const makeBtn = $<HTMLButtonElement>("make");
 const firstRunEl = $<HTMLParagraphElement>("first-run");
 const progressEl = $<HTMLDivElement>("progress");
@@ -90,7 +89,7 @@ function selectedModel(): ModelId {
   return (form.querySelector<HTMLInputElement>('input[name="model"]:checked')?.value as ModelId) ?? "standard";
 }
 
-const PLAN_NAME = "Stick to my lyrics";
+const PLAN_NAME = "Strict";
 type Part = ModelId | "shared" | "planner";
 const readyKey = (part: ModelId | "planner") => `songgen:ready:${part}`;
 // What a first-time setup downloads, piece by piece. Every quality level uses
@@ -167,25 +166,19 @@ async function checkSetup() {
 function updateFirstRunNote() {
   const need = setupNeeds(selectedModel(), planWanted());
   firstRunEl.hidden = need.total === 0 || Boolean(activeJob);
-  if (need.main > 0 && need.planner > 0) {
-    firstRunEl.textContent = `Your first song takes a few extra minutes for a one-time setup (about ${formatGb(need.total)} download, ${formatGb(need.planner)} of it for "${PLAN_NAME}"). After that, songs start straight away.`;
-  } else if (need.planner > 0) {
-    firstRunEl.textContent = `"${PLAN_NAME}" needs a one-time extra download (about ${formatGb(need.planner)}) before your next song. After that, songs start straight away.`;
-  } else {
-    firstRunEl.textContent = `Your first song takes a few extra minutes for a one-time setup (about ${formatGb(need.total)} download). After that, songs start straight away.`;
-  }
+  const first = `The first song needs a one-time download (about ${formatGb(need.main)}), so it takes a few extra minutes.`;
+  const strict = `You turned on "${PLAN_NAME}", so a helper first reads your lyrics and plans where every line goes. It needs a one-time download (about ${formatGb(need.planner)}), and songs take a few times longer to make.`;
+  firstRunEl.textContent = [need.main > 0 ? first : "", need.planner > 0 ? strict : ""].filter(Boolean).join(" ");
 }
 modelOptions.addEventListener("change", updateFirstRunNote);
 
 // ---------- "Stick to my lyrics" ----------
 
 function updatePlanHint() {
-  const extra = setupNeeds(selectedModel(), true).planner;
-  planHintEl.textContent =
-    "A helper reads your words first and plans where each line goes, so fewer get skipped. " +
-    (extra > 0
-      ? `It is a one-time extra download (about ${formatGb(extra)}), and songs take a few times longer to make.`
-      : "Songs take a few times longer to make.");
+  // The hint stays short; the download and the extra time are explained under the button
+  const plan = planEl.closest<HTMLElement>(".plan-toggle")!;
+  plan.classList.toggle("is-off", instrumentalEl.checked);
+  planEl.disabled = instrumentalEl.checked;
 }
 planEl.checked = localStorage.getItem("songgen:plan") === "1";
 planEl.addEventListener("change", () => {
@@ -292,6 +285,7 @@ function matchLanguage() {
 }
 
 function lyricsChanged() {
+  updatePlanHint();
   matchLanguage();
   updateLengths();
   updateFirstRunNote();
