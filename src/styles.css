@@ -2168,3 +2168,10 @@ input[type="range"]::-moz-range-thumb {
   border-color: var(--brand);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 28%, transparent);
 }
+
+/* Share sits next to the file icons, so it is drawn about as big as them */
+.song .actions .song-btn .share-icon {
+  width: 28px;
+  height: 28px;
+  stroke-width: 1.8;
+}
