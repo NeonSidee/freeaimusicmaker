@@ -878,6 +878,107 @@ index 7b2e994..0366ff1 100644
  function checkStorageBytes(device, bytes, label) {
      const limit = Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize);
      if (bytes > limit) {
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-bf16.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-bf16.js
+index 96db8a1..329f9a9 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-bf16.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-bf16.js
+@@ -102,4 +102,96 @@ export function prepareLinearBf16(cache, buffers, shape, useBias) {
+         owned: [uniform],
+     };
+ }
++/**
++ * The same linear for a handful of rows, as when a language model continues a
++ * sequence one token at a time. One invocation computes one output, walking
++ * the whole input in vec4 steps; the kernel above would start 64 invocations
++ * and a tree of barriers for every output, which for a vocabulary-sized head
++ * costs far more than the arithmetic.
++ */
++export const LINEAR_BF16_ROW_WGSL = `
++struct Params {
++  rows: u32,
++  in_features: u32,
++  out_features: u32,
++  use_bias: u32,
++  first_feature: u32,
++  result_stride: u32,
++  _pad0: u32,
++  _pad1: u32,
++}
++
++@group(0) @binding(0) var<storage, read> source: array<vec4<f32>>;
++@group(0) @binding(1) var<storage, read> weight: array<vec2<u32>>;
++@group(0) @binding(2) var<storage, read> bias: array<f32>;
++@group(0) @binding(3) var<storage, read_write> result: array<f32>;
++@group(0) @binding(4) var<uniform> params: Params;
++
++fn w4(i: u32) -> vec4<f32> {
++  let p = weight[i];
++  let lo = bitcast<vec2<f32>>(p << vec2<u32>(16u));
++  let hi = bitcast<vec2<f32>>(p & vec2<u32>(0xffff0000u));
++  return vec4<f32>(lo.x, hi.x, lo.y, hi.y);
++}
++
++@compute @workgroup_size(64)
++fn main(
++  @builtin(global_invocation_id) global_id: vec3<u32>,
++  @builtin(num_workgroups) groups: vec3<u32>,
++) {
++  let index = global_id.x + global_id.y * groups.x * 64u;
++  if (index >= params.rows * params.out_features) {
++    return;
++  }
++  let row = index / params.out_features;
++  let feature = index % params.out_features;
++  let in4 = params.in_features / 4u;
++  let source_base = row * in4;
++  let weight_base = feature * in4;
++  var a0 = vec4<f32>(0.0);
++  var a1 = vec4<f32>(0.0);
++  var k = 0u;
++  for (; k + 1u < in4; k += 2u) {
++    a0 += source[source_base + k] * w4(weight_base + k);
++    a1 += source[source_base + k + 1u] * w4(weight_base + k + 1u);
++  }
++  if (k < in4) {
++    a0 += source[source_base + k] * w4(weight_base + k);
++  }
++  let sum = a0 + a1;
++  var value = sum.x + sum.y + sum.z + sum.w;
++  if (params.use_bias != 0u) {
++    value += bias[feature];
++  }
++  result[row * params.result_stride + params.first_feature + feature] = value;
++}
++`;
++/** Drop-in for `prepareLinearBf16` when there are few rows and `inFeatures` is a multiple of 4. */
++export function prepareLinearBf16Row(cache, buffers, shape, useBias) {
++    if (shape.inFeatures % 4 !== 0 || globalThis.__aceReference === true) {
++        return prepareLinearBf16(cache, buffers, shape, useBias);
++    }
++    const pipeline = cache.pipeline("linear_bf16_row", LINEAR_BF16_ROW_WGSL);
++    const uniform = createUniformBuffer(cache.device, Uint32Array.from([
++        shape.rows,
++        shape.inFeatures,
++        shape.outFeatures,
++        useBias ? 1 : 0,
++        shape.firstFeature ?? 0,
++        shape.resultStride ?? shape.outFeatures,
++        0,
++        0,
++    ]), "linear_bf16_row.params");
++    return {
++        label: "linear_bf16_row",
++        pipeline,
++        bindGroup: cache.device.createBindGroup({
++            label: "linear_bf16_row",
++            layout: pipeline.getBindGroupLayout(0),
++            entries: [buffers.source, buffers.weight, buffers.bias, buffers.result, uniform].map((buffer, binding) => ({ binding, resource: { buffer } })),
++        }),
++        workgroups: flatWorkgroupGrid(shape.rows * shape.outFeatures, 64),
++        owned: [uniform],
++    };
++}
+ //# sourceMappingURL=linear-bf16.js.map
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-fast.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/linear-fast.js
 new file mode 100644
 index 0000000..4479933
@@ -1344,21 +1445,24 @@ index 5a2c329..3de0031 100644
          return generated;
      }
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-model.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-model.js
-index c364385..c0bf64f 100644
+index c364385..5ad20ca 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-model.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-model.js
-@@ -1,8 +1,9 @@
+@@ -1,8 +1,11 @@
  import { AceStepError, ropeTables } from "../../core/dist/index.js";
  import { prepareAttention } from "./kernels/attention.js";
++import { fastAttentionOk, prepareAttentionFast } from "./kernels/attention-fast.js";
++import { fastKernelsEnabled } from "./kernels/linear-fast.js";
  import { prepareSwiGlu } from "./kernels/activation.js";
 -import { createOutputBuffer, createStorageBuffer, disposeDispatch, submitDispatches, } from "./kernels/dispatch.js";
+-import { prepareLinearBf16 } from "./kernels/linear-bf16.js";
 +import { createOutputBuffer, createStorageBuffer, disposeDispatch, encodeDispatch, submitDispatches, } from "./kernels/dispatch.js";
- import { prepareLinearBf16 } from "./kernels/linear-bf16.js";
++import { prepareLinearBf16, prepareLinearBf16Row } from "./kernels/linear-bf16.js";
 +import { isBf16Weight, prepareLinearFast } from "./kernels/linear-fast.js";
  import { prepareCopyRows, prepareEmbeddingBf16 } from "./kernels/lm.js";
  import { prepareResidual } from "./kernels/modulation.js";
  import { prepareRmsNorm } from "./kernels/rmsnorm.js";
-@@ -26,6 +27,8 @@ export class AceLmSequence {
+@@ -26,6 +29,8 @@ export class AceLmSequence {
      /** Tokens cached so far. */
      length = 0;
      disposed = false;
@@ -1367,7 +1471,7 @@ index c364385..c0bf64f 100644
      constructor(device, lm, capacity, positionOffset = 0) {
          this.capacity = capacity;
          this.positionOffset = positionOffset;
-@@ -39,6 +42,8 @@ export class AceLmSequence {
+@@ -39,6 +44,8 @@ export class AceLmSequence {
              return;
          for (const buffer of [...this.keys, ...this.values])
              buffer.destroy();
@@ -1376,7 +1480,7 @@ index c364385..c0bf64f 100644
          this.disposed = true;
      }
  }
-@@ -73,6 +78,119 @@ export class AceLm {
+@@ -73,6 +80,139 @@ export class AceLm {
       * the last one, `[vocab]`, or after every one, `[tokens, vocab]`, with
       * `allLogits`.
       */
@@ -1401,32 +1505,26 @@ index c364385..c0bf64f 100644
 +        const hidden = createOutputBuffer(device, hiddenSize, "lm.step.hidden");
 +        const cos = createStorageBuffer(device, new Float32Array(headDim), "lm.step.cos");
 +        const sin = createStorageBuffer(device, new Float32Array(headDim), "lm.step.sin");
-+        const linear = (source, weight, result, inFeatures, outFeatures) => prepareLinearBf16(cache, { source, weight, bias: noBias, result }, { rows, inFeatures, outFeatures }, false);
++        const linear = (source, weight, result, inFeatures, outFeatures) => prepareLinearBf16Row(cache, { source, weight, bias: noBias, result }, { rows, inFeatures, outFeatures }, false);
 +        const dispatches = this.weights.embedding.map((chunk) => prepareEmbeddingBf16(cache, { ids, table: chunk.buffer, result: hidden }, { tokens: rows, hidden: hiddenSize, firstRow: chunk.firstRow, rows: chunk.rows }));
 +        const kvWidth = kvHeads * headDim;
 +        const rowUniforms = [];
-+        const attentionUniforms = [];
 +        for (const [index, layer] of layers.entries()) {
 +            const keys = sequence.keys[index];
 +            const values = sequence.values[index];
 +            const copyKeys = prepareCopyRows(cache, { source: scratch.kRoped, target: keys }, { rows, width: kvWidth, sourceRow: 0, targetRow: 0 });
 +            const copyValues = prepareCopyRows(cache, { source: scratch.v, target: values }, { rows, width: kvWidth, sourceRow: 0, targetRow: 0 });
-+            const attention = prepareAttention(cache, {
-+                query: scratch.qRoped,
-+                key: keys,
-+                value: values,
-+                mask: noBias,
-+                result: scratch.context,
-+            }, { heads, kvHeads, headDim, seq: rows, keySeq: rows }, { kind: "causal", offset: 0 });
++            // Attention is the one kernel prepared afresh for every token: its
++            // work is laid out for the number of keys cached so far.
++            const attention = { attention: index };
 +            rowUniforms.push(copyKeys.owned[0], copyValues.owned[0]);
-+            attentionUniforms.push(attention.owned[0]);
 +            dispatches.push(prepareRmsNorm(cache, { source: hidden, weight: layer.inputNorm, result: scratch.normed }, { rows, cols: hiddenSize }, rmsNormEps), linear(scratch.normed, layer.q, scratch.q, hiddenSize, heads * headDim), linear(scratch.normed, layer.k, scratch.k, hiddenSize, kvWidth), linear(scratch.normed, layer.v, scratch.v, hiddenSize, kvWidth), prepareRmsNorm(cache, { source: scratch.q, weight: layer.qNorm, result: scratch.qNormed }, { rows: rows * heads, cols: headDim }, rmsNormEps), prepareRmsNorm(cache, { source: scratch.k, weight: layer.kNorm, result: scratch.kNormed }, { rows: rows * kvHeads, cols: headDim }, rmsNormEps), prepareRope(cache, { source: scratch.qNormed, cos, sin, result: scratch.qRoped }, { heads, seq: rows, headDim }, "seq-major"), prepareRope(cache, { source: scratch.kNormed, cos, sin, result: scratch.kRoped }, { heads: kvHeads, seq: rows, headDim }, "seq-major"), copyKeys, copyValues, attention, linear(scratch.context, layer.o, scratch.attnOut, heads * headDim, hiddenSize), prepareResidual(cache, { delta: scratch.attnOut, modulation: noBias, hidden }, { rows, cols: hiddenSize }, undefined), prepareRmsNorm(cache, { source: hidden, weight: layer.postAttentionNorm, result: scratch.mlpNormed }, { rows, cols: hiddenSize }, rmsNormEps), linear(scratch.mlpNormed, layer.mlpGate, scratch.gate, hiddenSize, intermediateSize), linear(scratch.mlpNormed, layer.mlpUp, scratch.up, hiddenSize, intermediateSize), prepareSwiGlu(cache, { gate: scratch.gate, up: scratch.up, result: scratch.fused }, rows * intermediateSize), linear(scratch.fused, layer.mlpDown, scratch.mlpOut, intermediateSize, hiddenSize), prepareResidual(cache, { delta: scratch.mlpOut, modulation: noBias, hidden }, { rows, cols: hiddenSize }, undefined));
 +        }
 +        dispatches.push(prepareRmsNorm(cache, { source: hidden, weight: this.weights.norm, result: scratch.output }, { rows, cols: hiddenSize }, rmsNormEps));
 +        // Each sequence gets its own logits, so two passes can be queued together.
 +        const logits = createOutputBuffer(device, vocabSize, "lm.step.logits");
 +        for (const chunk of this.weights.head) {
-+            dispatches.push(prepareLinearBf16(cache, { source: scratch.output, weight: chunk.buffer, bias: noBias, result: logits }, {
++            dispatches.push(prepareLinearBf16Row(cache, { source: scratch.output, weight: chunk.buffer, bias: noBias, result: logits }, {
 +                rows: 1,
 +                inFeatures: hiddenSize,
 +                outFeatures: chunk.rows,
@@ -1436,13 +1534,15 @@ index c364385..c0bf64f 100644
 +        }
 +        let disposed = false;
 +        sequence.step = {
-+            ids, cos, sin, logits, dispatches, rowUniforms, attentionUniforms,
++            ids, cos, sin, logits, dispatches, rowUniforms, scratch,
 +            dispose: () => {
 +                if (disposed)
 +                    return;
 +                disposed = true;
-+                for (const dispatch of dispatches)
-+                    disposeDispatch(dispatch);
++                for (const dispatch of dispatches) {
++                    if (dispatch.attention === undefined)
++                        disposeDispatch(dispatch);
++                }
 +                for (const buffer of [ids, hidden, cos, sin, logits])
 +                    buffer.destroy();
 +                scratch.dispose();
@@ -1465,12 +1565,28 @@ index c364385..c0bf64f 100644
 +        const row = Uint32Array.of(start);
 +        for (const uniform of step.rowUniforms)
 +            queue.writeBuffer(uniform, 12, row);
-+        // attention params: [4] = keys in the cache, [7] = keys before this token
-+        const keySeq = Uint32Array.of(start + 1);
-+        for (const uniform of step.attentionUniforms) {
-+            queue.writeBuffer(uniform, 16, keySeq);
-+            queue.writeBuffer(uniform, 28, row);
-+        }
++        // One query against every key cached so far, this token's included. The
++        // reference kernel walks the keys one after another in a single
++        // invocation per head, so a long sequence made every token slow; the
++        // tiled one spreads the keys across the card.
++        const { heads, kvHeads, headDim } = config;
++        const shape = { heads, kvHeads, headDim, seq: 1, keySeq: start + 1 };
++        const fast = fastKernelsEnabled("lm") && fastAttentionOk(shape, { kind: "none" });
++        const fresh = [];
++        const attentionFor = (layer) => {
++            const buffers = {
++                query: step.scratch.qRoped,
++                key: sequence.keys[layer],
++                value: sequence.values[layer],
++                mask: this.noBias,
++                result: step.scratch.context,
++            };
++            const made = fast
++                ? prepareAttentionFast(this.cache, buffers, shape, { kind: "none" })
++                : [prepareAttention(this.cache, buffers, shape, { kind: "causal", offset: start })];
++            fresh.push(...made);
++            return made;
++        };
 +        const byteLength = config.vocabSize * 4;
 +        const staging = device.createBuffer({
 +            label: "lm.step.readback",
@@ -1480,8 +1596,14 @@ index c364385..c0bf64f 100644
 +        try {
 +            const encoder = device.createCommandEncoder({ label: "lm.step" });
 +            const pass = encoder.beginComputePass({ label: "lm.step" });
-+            for (const dispatch of step.dispatches)
-+                encodeDispatch(pass, dispatch);
++            for (const dispatch of step.dispatches) {
++                if (dispatch.attention === undefined) {
++                    encodeDispatch(pass, dispatch);
++                    continue;
++                }
++                for (const part of attentionFor(dispatch.attention))
++                    encodeDispatch(pass, part);
++            }
 +            pass.end();
 +            encoder.copyBufferToBuffer(step.logits, 0, staging, 0, byteLength);
 +            queue.submit([encoder.finish()]);
@@ -1491,12 +1613,14 @@ index c364385..c0bf64f 100644
 +        }
 +        finally {
 +            staging.destroy();
++            for (const dispatch of fresh)
++                disposeDispatch(dispatch);
 +        }
 +    }
      async forward(sequence, tokens, options = {}) {
          const { device } = this.cache;
          const { config, layers } = this.weights;
-@@ -91,6 +209,9 @@ export class AceLm {
+@@ -91,6 +231,9 @@ export class AceLm {
              }
          }
          options.signal?.throwIfAborted();
@@ -1506,17 +1630,26 @@ index c364385..c0bf64f 100644
          const scratch = this.scratchFor(rows);
          const owned = [];
          const own = (buffer) => {
-@@ -108,7 +229,9 @@ export class AceLm {
+@@ -108,7 +251,9 @@ export class AceLm {
              : this.logits;
          const noBias = this.noBias;
          const cache = this.cache;
 -        const linear = (source, weight, result, inFeatures, outFeatures) => prepareLinearBf16(cache, { source, weight, bias: noBias, result }, { rows, inFeatures, outFeatures }, false);
 +        const linear = (source, weight, result, inFeatures, outFeatures) => rows >= 8 && isBf16Weight(weight)
 +            ? prepareLinearFast(cache, { source, weight, bias: noBias, result }, { rows, inFeatures, outFeatures }, false)
-+            : prepareLinearBf16(cache, { source, weight, bias: noBias, result }, { rows, inFeatures, outFeatures }, false);
++            : (rows < 8 ? prepareLinearBf16Row : prepareLinearBf16)(cache, { source, weight, bias: noBias, result }, { rows, inFeatures, outFeatures }, false);
          const dispatches = this.weights.embedding.map((chunk) => prepareEmbeddingBf16(cache, { ids, table: chunk.buffer, result: hidden }, { tokens: rows, hidden: hiddenSize, firstRow: chunk.firstRow, rows: chunk.rows }));
          const kvWidth = kvHeads * headDim;
          for (const [index, layer] of layers.entries()) {
+@@ -130,7 +275,7 @@ export class AceLm {
+             headSource = this.lastHidden;
+         }
+         for (const chunk of this.weights.head) {
+-            dispatches.push(prepareLinearBf16(cache, { source: headSource, weight: chunk.buffer, bias: noBias, result: logits }, {
++            dispatches.push((headRows < 8 ? prepareLinearBf16Row : prepareLinearBf16)(cache, { source: headSource, weight: chunk.buffer, bias: noBias, result: logits }, {
+                 rows: headRows,
+                 inFeatures: hiddenSize,
+                 outFeatures: chunk.rows,
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-weight-loader.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-weight-loader.js
 index 04ad7a8..6ab7596 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-weight-loader.js
