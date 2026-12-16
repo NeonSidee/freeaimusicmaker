@@ -1258,6 +1258,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
         const tick = document.createElement("span");
         tick.className = "tword";
         tick.textContent = word.text;
+        tick.style.setProperty("--d", `${Math.min(i, 10) * 40}ms`);
         track.append(tick);
         lineTicks.push(tick);
         if (word.s !== undefined && word.e !== undefined) {
@@ -1554,7 +1555,7 @@ async function renderSongs(freshId?: string) {
   songsEmpty.hidden = true;
   songsSection.hidden = songs.length === 0;
   const count = $<HTMLSpanElement>("songs-count");
-  count.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>${songs.length}`;
+  count.innerHTML = `${songs.length}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>`;
   count.title = `${songs.length} ${songs.length === 1 ? "song" : "songs"}`;
   count.setAttribute("aria-label", count.title);
 
