@@ -16,6 +16,8 @@ export interface SavedSong {
   readonly heard?: readonly HeardWord[] | undefined;
   /** When someone is singing, from the voice on its own; absent on songs followed the old way. */
   readonly voiced?: Voiced | undefined;
+  /** Which way of following the words made `heard`; older ways get redone. */
+  readonly wordsVersion?: number | undefined;
 }
 
 const DB_NAME = "songgen";
@@ -74,10 +76,10 @@ export async function renameSong(id: string, title: string): Promise<void> {
 }
 
 /** Add the heard words to a saved song. */
-export async function attachHeard(id: string, heard: readonly HeardWord[], voiced?: Voiced): Promise<void> {
+export async function attachHeard(id: string, heard: readonly HeardWord[], voiced?: Voiced, wordsVersion?: number): Promise<void> {
   try {
     const song = await run<SavedSong | undefined>("readonly", (s) => s.get(id) as IDBRequest<SavedSong | undefined>);
-    if (song) await run("readwrite", (s) => s.put({ ...song, heard, voiced }));
+    if (song) await run("readwrite", (s) => s.put({ ...song, heard, voiced, wordsVersion }));
   } catch (error) {
     console.warn("Could not save the word timing", error);
   }

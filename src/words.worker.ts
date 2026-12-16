@@ -3,13 +3,13 @@
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from "@huggingface/transformers";
 import * as ort from "onnxruntime-web";
 import { DemucsProcessor } from "demucs-web";
-import type { HeardWord, Voiced } from "./lyrics";
+import { alignWords, type HeardWord, type Voiced } from "./lyrics";
 
 export const WORDS_MODEL = "onnx-community/whisper-large-v3-turbo_timestamped";
 
 export type WordsRequest =
   | { type: "load" }
-  | { type: "listen"; id: string; left: Float32Array; right: Float32Array; language: string };
+  | { type: "listen"; id: string; left: Float32Array; right: Float32Array; language: string; lyrics: string };
 export type WordsReply =
   | { type: "progress"; loaded: number; total: number }
   | { type: "ready" }
@@ -159,12 +159,26 @@ self.onmessage = async (event: MessageEvent<WordsRequest>) => {
     return;
   }
   try {
-    const stems = await (await loadSeparator()).separate(message.left, message.right);
+    const stems = await (await loadSeparator()).separate(message.left.slice(), message.right.slice());
     const { left, right } = stems.vocals;
     const voice = new Float32Array(left.length);
     for (let i = 0; i < voice.length; i++) voice[i] = (left[i]! + right[i]!) / 2;
     const voiced = voicedParts(voice);
-    post({ type: "words", id: message.id, words: await listen(to16k(voice), message.language), voiced });
+    const seconds = message.left.length / VOICE_RATE;
+    // How many lyric words a listening pass actually caught
+    const caught = (words: HeardWord[]) =>
+      alignWords(message.lyrics, words, seconds).reduce((n, line) => n + line.words.filter((w) => w.heard).length, 0);
+    const total = message.lyrics.split(/\s+/).filter((w) => w && !/^\[.*\]$/.test(w)).length;
+    let words = await listen(to16k(voice), message.language);
+    // Heavy vocal effects can come out of the separation harder to follow:
+    // then the full mix gets a listen too, and the better pass is kept
+    if (caught(words) < total * 0.4) {
+      const mix = new Float32Array(message.left.length);
+      for (let i = 0; i < mix.length; i++) mix[i] = (message.left[i]! + message.right[i]!) / 2;
+      const fromMix = await listen(to16k(mix), message.language);
+      if (caught(fromMix) > caught(words)) words = fromMix;
+    }
+    post({ type: "words", id: message.id, words, voiced });
   } catch (error) {
     post({ type: "error", id: message.id, message: String(error).slice(0, 300) });
   }

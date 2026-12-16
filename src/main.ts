@@ -1070,6 +1070,8 @@ function clock(seconds: number) {
 // for the person to ask; after that every new song is listened to by itself.
 const WORDS_KEY = "songgen:wordsReady"; // set once the word follower is saved
 const WORDS_CACHE = "transformers-cache";
+// 2: the voice is separated first, and the full mix is tried when that hears too little
+const WORDS_VERSION = 2;
 // Part of the one-time download: every song with words gets them lit up
 const wordsEnabled = true;
 let wordsWorker: Worker | undefined;
@@ -1123,7 +1125,7 @@ async function songStereo(wav: Blob): Promise<[Float32Array, Float32Array]> {
 
 function queueWords(song: SavedSong) {
   // Songs followed before the voice was separated get followed again, properly
-  if (!wordsEnabled || (song.heard && song.voiced) || !sungLyrics(song) || wordsQueue.some((s) => s.id === song.id)) return;
+  if (!wordsEnabled || song.wordsVersion === WORDS_VERSION || !sungLyrics(song) || wordsQueue.some((s) => s.id === song.id)) return;
   wordsQueue.push(song);
   void pumpWords();
 }
@@ -1139,14 +1141,14 @@ async function pumpWords() {
     const [left, right] = await songStereo(song.wav);
     const { words, voiced } = await new Promise<{ words: HeardWord[]; voiced: Voiced }>((resolve, reject) => {
       wordsWaiting.set(song.id, { resolve, reject });
-      const request: WordsRequest = { type: "listen", id: song.id, left, right, language: song.settings.language || "en" };
+      const request: WordsRequest = { type: "listen", id: song.id, left, right, language: song.settings.language || "en", lyrics: song.settings.lyrics };
       getWordsWorker().postMessage(request, [left.buffer, right.buffer]);
     });
     wordsLoading = undefined;
     localStorage.setItem(WORDS_KEY, "1");
     updateFirstRunNote();
-    const done = { ...song, heard: words, voiced };
-    await attachHeard(song.id, words, voiced);
+    const done = { ...song, heard: words, voiced, wordsVersion: WORDS_VERSION };
+    await attachHeard(song.id, words, voiced, WORDS_VERSION);
     songNodes.get(song.id)?.words?.setSong(done);
     track("words", { seconds: Math.round(song.durationSeconds), heard: words.length });
   } catch (error) {
