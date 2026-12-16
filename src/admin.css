@@ -782,3 +782,12 @@ tr:last-child td {
     margin-left: 0;
   }
 }
+.dash {
+  display: block;
+  max-width: 1240px;
+}
+.dash > .kpis,
+.dash > .layout,
+.dash > .fold {
+  width: 100%;
+}
