@@ -1294,7 +1294,7 @@ function clock(seconds: number) {
 const WORDS_KEY = "songgen:wordsReady"; // set once the word follower is saved
 const WORDS_CACHE = "transformers-cache";
 // 2: the voice is separated first, and the full mix is tried when that hears too little
-const WORDS_VERSION = 2;
+
 // Part of the one-time download: every song with words gets them lit up
 const wordsEnabled = true;
 let wordsWorker: Worker | undefined;

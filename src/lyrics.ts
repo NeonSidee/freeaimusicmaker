@@ -157,9 +157,33 @@ function sameWord(a: string, b: string): boolean {
  */
 export function lyricParts(lyrics: string, heard: readonly HeardWord[], songSeconds: number, voiced?: Voiced): Voiced {
   if (!voiced || voiced.length === 0) return [];
-  const times = alignPlain(lyrics, heard, songSeconds).flatMap((line) => line.words.filter((w) => w.heard).map((w) => w.s!));
-  const withWords = voiced.filter(([s, e]) => times.some((t) => t >= s - 0.4 && t <= e + 0.4));
+  const all = alignPlain(lyrics, heard, songSeconds).flatMap((line) => line.words);
+  const times = all.filter((w) => w.heard).map((w) => w.s!);
+  // Lyric words still to come after the last one heard: the listening model
+  // lost its place, so later singing is taken to be those words
+  let lastHeard = -1;
+  all.forEach((w, i) => {
+    if (w.heard) lastHeard = i;
+  });
+  const unheardTail = lastHeard >= 0 && all.length - 1 - lastHeard >= 3;
+  const lastTime = times.length > 0 ? Math.max(...times) : 0;
+  const withWords = voiced.filter(([s, e]) => times.some((t) => t >= s - 0.4 && t <= e + 0.4) || (unheardTail && s >= lastTime - 0.4));
   return withWords.length > 0 ? withWords : voiced;
+}
+
+/**
+ * Heard words whose times can be trusted. The listening model sometimes loses
+ * its place and stamps a run of words with one and the same time, or with a
+ * time at or past the end of the song; those are left out.
+ */
+function soundTimes(heard: readonly HeardWord[], songSeconds: number): HeardWord[] {
+  return heard.filter((h, i) => {
+    if (songSeconds > 0 && h.s >= songSeconds - 0.05) return false;
+    let run = 1;
+    for (let k = i - 1; k >= 0 && heard[k]!.s === h.s; k--) run++;
+    for (let k = i + 1; k < heard.length && heard[k]!.s === h.s; k++) run++;
+    return run < 3;
+  });
 }
 
 export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeconds: number, allVoiced?: Voiced): TimedLine[] {
@@ -213,7 +237,7 @@ function alignPlain(lyrics: string, heard: readonly HeardWord[], songSeconds: nu
     lines.push({ words: line.split(/\s+/).map((text) => ({ text })) });
   }
   const flat = lines.flatMap((line, l) => line.words.map((word) => ({ word, line: l, key: plain(word.text) })));
-  const ears = heard.map((h) => ({ ...h, key: plain(h.t) })).filter((h) => h.key !== "" && h.e >= h.s);
+  const ears = soundTimes(heard, songSeconds).map((h) => ({ ...h, key: plain(h.t) })).filter((h) => h.key !== "" && h.e >= h.s);
   if (flat.length === 0 || ears.length === 0) return lines;
 
   // Longest common run, in order

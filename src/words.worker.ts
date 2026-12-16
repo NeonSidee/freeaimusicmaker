@@ -128,28 +128,69 @@ const WINDOW = 30; // what the model hears at once
 const HOP = 25; // windows overlap by 5 s so no word is cut in half
 const MARGIN = 2.5; // in the overlap, each window keeps its own half
 
-async function listen(audio: Float32Array, language: string): Promise<HeardWord[]> {
+/**
+ * One listen to audio[from..to] (seconds). The model sometimes loses its place
+ * and stamps a run of words with one and the same time (the end of what it
+ * heard); those words are flagged so they can be listened to again.
+ */
+async function hear(audio: Float32Array, from: number, to: number, language: string): Promise<{ words: HeardWord[]; lost: boolean }> {
   const asr = await load();
+  const slice = audio.subarray(Math.floor(from * RATE), Math.min(audio.length, Math.floor(to * RATE)));
+  if (slice.length < RATE * 0.6) return { words: [], lost: false };
+  const length = slice.length / RATE;
+  const out = (await asr(slice, {
+    language,
+    task: "transcribe",
+    return_timestamps: "word",
+    max_new_tokens: 200,
+  } as never)) as { chunks?: { text: string; timestamp: [number, number | null] }[] };
+  const chunks = out.chunks ?? [];
+  const starts = chunks.map((c) => c.timestamp[0]);
+  const bad = chunks.map((c, i) => {
+    const t = starts[i]!;
+    if (t >= length - 0.05) return true;
+    // Three or more in a row at the very same moment
+    let run = 1;
+    for (let k = i - 1; k >= 0 && starts[k] === t; k--) run++;
+    for (let k = i + 1; k < starts.length && starts[k] === t; k++) run++;
+    return run >= 3;
+  });
+  const words: HeardWord[] = [];
+  chunks.forEach((chunk, i) => {
+    if (bad[i]) return;
+    const s = from + chunk.timestamp[0];
+    const e = from + (chunk.timestamp[1] ?? chunk.timestamp[0] + 0.3);
+    words.push({ t: chunk.text.trim(), s: Math.round(s * 100) / 100, e: Math.round(e * 100) / 100 });
+  });
+  return { words, lost: bad.filter(Boolean).length >= 2 };
+}
+
+async function listen(audio: Float32Array, language: string, voiced: Voiced): Promise<HeardWord[]> {
   const seconds = audio.length / RATE;
   const words: HeardWord[] = [];
   for (let offset = 0; offset < seconds; offset += HOP) {
-    const slice = audio.subarray(Math.floor(offset * RATE), Math.min(audio.length, Math.floor((offset + WINDOW) * RATE)));
-    if (slice.length < RATE) break;
-    const out = (await asr(slice, {
-      language,
-      task: "transcribe",
-      return_timestamps: "word",
-      max_new_tokens: 200,
-    } as never)) as { chunks?: { text: string; timestamp: [number, number | null] }[] };
+    if (seconds - offset < 1) break;
+    const end = Math.min(seconds, offset + WINDOW);
     const keepFrom = offset === 0 ? 0 : offset + MARGIN;
     const keepTo = offset + WINDOW >= seconds ? Infinity : offset + HOP + MARGIN;
-    for (const chunk of out.chunks ?? []) {
-      const s = offset + chunk.timestamp[0];
-      const e = offset + (chunk.timestamp[1] ?? chunk.timestamp[0] + 0.3);
-      if (s >= keepFrom && s < keepTo) words.push({ t: chunk.text.trim(), s: Math.round(s * 100) / 100, e: Math.round(e * 100) / 100 });
+    const first = await hear(audio, offset, end, language);
+    const kept = first.words.filter((w) => w.s >= keepFrom && w.s < keepTo);
+    words.push(...kept);
+    if (!first.lost) continue;
+    // It lost its place part-way: listen again to each stretch of singing after
+    // the last word it placed, one stretch at a time, which it follows far better
+    let done = first.words.reduce((latest, w) => Math.max(latest, w.e), keepFrom);
+    for (const [vs, ve] of voiced) {
+      if (ve <= done + 0.3 || vs >= Math.min(end, keepTo)) continue;
+      const from = Math.max(0, vs - 0.4, done - 0.15);
+      const to = Math.min(seconds, ve + 0.4, from + WINDOW - 1);
+      const again = await hear(audio, from, to, language);
+      const fresh = again.words.filter((w) => w.s >= done - 0.05 && w.s < keepTo);
+      words.push(...fresh);
+      done = Math.max(done, to - 0.4, ...fresh.map((w) => w.e));
     }
   }
-  return words;
+  return words.sort((x, y) => x.s - y.s);
 }
 
 self.onmessage = async (event: MessageEvent<WordsRequest>) => {
@@ -169,13 +210,13 @@ self.onmessage = async (event: MessageEvent<WordsRequest>) => {
     const caught = (words: HeardWord[]) =>
       alignWords(message.lyrics, words, seconds).reduce((n, line) => n + line.words.filter((w) => w.heard).length, 0);
     const total = message.lyrics.split(/\s+/).filter((w) => w && !/^\[.*\]$/.test(w)).length;
-    let words = await listen(to16k(voice), message.language);
+    let words = await listen(to16k(voice), message.language, voiced);
     // Heavy vocal effects can come out of the separation harder to follow:
     // then the full mix gets a listen too, and the better pass is kept
     if (caught(words) < total * 0.4) {
       const mix = new Float32Array(message.left.length);
       for (let i = 0; i < mix.length; i++) mix[i] = (message.left[i]! + message.right[i]!) / 2;
-      const fromMix = await listen(to16k(mix), message.language);
+      const fromMix = await listen(to16k(mix), message.language, voiced);
       if (caught(fromMix) > caught(words)) words = fromMix;
     }
     post({ type: "words", id: message.id, words, voiced });
