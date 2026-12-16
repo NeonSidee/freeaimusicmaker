@@ -1547,7 +1547,10 @@ async function renderSongs(freshId?: string) {
   showMoreBtn.innerHTML = `Show ${Math.min(MORE_SONGS, hiddenCount)} more <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
   songsEmpty.hidden = true;
   songsSection.hidden = songs.length === 0;
-  $<HTMLSpanElement>("songs-count").textContent = `${songs.length} ${songs.length === 1 ? "song" : "songs"}, saved in this browser`;
+  const count = $<HTMLSpanElement>("songs-count");
+  count.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>${songs.length}`;
+  count.title = `${songs.length} ${songs.length === 1 ? "song" : "songs"}`;
+  count.setAttribute("aria-label", count.title);
 
   const keep = new Set(songs.map((song) => song.id));
   for (const [id, node] of songNodes) {
