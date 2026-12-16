@@ -23,6 +23,12 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS events_type_ts ON events (type, ts)`,
   `CREATE INDEX IF NOT EXISTS events_visitor ON events (visitor)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS waitlist (
+    email TEXT PRIMARY KEY,
+    created INTEGER NOT NULL,
+    country TEXT,
+    source TEXT
+  )`,
   `CREATE TABLE IF NOT EXISTS passkeys (
     id TEXT PRIMARY KEY,
     public_key TEXT NOT NULL,

@@ -203,6 +203,11 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     return json((await env.DB.prepare(sql).bind(...args).all()).results);
   }
 
+  if (path === "waitlist" && method === "GET") {
+    await ensureSchema(env);
+    return json((await env.DB.prepare("SELECT email, created, country, source FROM waitlist ORDER BY created DESC LIMIT 5000").all()).results);
+  }
+
   if (path === "passkeys" && method === "GET") {
     return json(passkeys.map((p) => ({ id: p.id.slice(0, 10), name: p.name, created: p.created, lastUsed: p.last_used })));
   }

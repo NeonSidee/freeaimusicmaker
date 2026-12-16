@@ -174,9 +174,35 @@ async function load(quiet = false) {
   const data = (await res.json()) as Stats;
   dash.classList.remove("busy");
   render(data);
+  void loadWaitlist();
 }
 
 const rows = (data: Stats, key: string) => (data[key] as Row[]) ?? [];
+async function loadWaitlist() {
+  const body = document.getElementById("waitlist-body");
+  if (!body) return;
+  try {
+    const response = await fetch("/api/admin/waitlist");
+    const list = (await response.json()) as { email: string; created: number; country: string | null; source: string | null }[];
+    document.getElementById("waitlist-count")!.textContent = `${fmt(list.length)} ${list.length === 1 ? "email" : "emails"}`;
+    if (list.length === 0) {
+      body.innerHTML = '<p class="sub">No one yet.</p>';
+      return;
+    }
+    body.innerHTML = `<p><button type="button" class="copy-emails">Copy all emails</button></p>${table(list as unknown as Row[], [
+      ["Email", (r) => String(r.email)],
+      ["Joined", (r) => new Date(Number(r.created)).toLocaleString()],
+      ["Country", (r) => String(r.country ?? "")],
+    ])}`;
+    body.querySelector<HTMLButtonElement>(".copy-emails")!.addEventListener("click", (event) => {
+      void navigator.clipboard.writeText(list.map((r) => r.email).join("\n"));
+      (event.target as HTMLButtonElement).textContent = "Copied";
+    });
+  } catch {
+    body.innerHTML = '<p class="sub">Couldn\'t load the waitlist.</p>';
+  }
+}
+
 function typeTotals(list: Row[]) {
   const map: Record<string, { events: number; visitors: number }> = {};
   for (const r of list) map[String(r.type)] = { events: num(r.events), visitors: num(r.visitors) };
@@ -302,6 +328,11 @@ function render(data: Stats) {
           ["Last seen", (r) => ago(num(r.last))],
         ],
       )}
+    </section>
+
+    <section class="panel wide" id="waitlist">
+      <h2>Premium waitlist <span class="sub" id="waitlist-count"></span></h2>
+      <div id="waitlist-body"><p class="sub">Loading…</p></div>
     </section>
 
     <section class="panel wide" id="activity">

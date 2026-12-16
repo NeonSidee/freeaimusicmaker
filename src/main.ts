@@ -82,11 +82,92 @@ for (const model of Object.values(MODELS)) {
   const detail = document.createElement("span");
   detail.textContent = model.detail;
   label.append(input, name, detail);
+  if (model.id === "hq") {
+    // Coming later as Premium: shown, not choosable, with a waitlist
+    input.disabled = true;
+    label.classList.add("is-soon");
+    name.innerHTML = `${model.name} <em class="soon">Premium, coming soon</em>`;
+    detail.textContent = "Richer sound. Leave your email and we'll tell you when it's ready.";
+    label.append(waitlistForm());
+  }
   modelOptions.append(label);
 }
 
+function waitlistForm(): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "waitlist";
+  const done = () => {
+    box.replaceChildren();
+    const thanks = document.createElement("p");
+    thanks.className = "waitlist-done";
+    thanks.textContent = "You're on the list. We'll email you when it's ready.";
+    box.append(thanks);
+  };
+  if (localStorage.getItem("songgen:waitlist") === "1") {
+    done();
+    return box;
+  }
+  const email = document.createElement("input");
+  email.type = "email";
+  email.placeholder = "you@example.com";
+  email.autocomplete = "email";
+  email.setAttribute("aria-label", "Email for the High quality waitlist");
+  // A field people never see; bots fill it in
+  const trap = document.createElement("input");
+  trap.type = "text";
+  trap.tabIndex = -1;
+  trap.autocomplete = "off";
+  trap.className = "waitlist-trap";
+  trap.setAttribute("aria-hidden", "true");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "waitlist-btn";
+  button.textContent = "Tell me";
+  const note = document.createElement("p");
+  note.className = "waitlist-note";
+  note.textContent = "Only used to tell you about this.";
+  const send = async () => {
+    const value = email.value.trim();
+    if (!email.checkValidity() || !value.includes("@")) {
+      note.textContent = "That email doesn't look right.";
+      email.focus();
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "Saving…";
+    try {
+      const response = await fetch("/api/waitlist", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: value, website: trap.value, source: "hq" }),
+      });
+      if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error ?? "failed");
+      localStorage.setItem("songgen:waitlist", "1");
+      track("waitlist");
+      done();
+    } catch (error) {
+      note.textContent = error instanceof Error && error.message !== "failed" ? error.message : "That didn't go through. Try again in a moment.";
+      button.disabled = false;
+      button.textContent = "Tell me";
+    }
+  };
+  button.addEventListener("click", () => void send());
+  email.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault(); // not the song form
+      void send();
+    }
+  });
+  const row = document.createElement("div");
+  row.className = "waitlist-row";
+  row.append(email, button);
+  box.append(row, trap, note);
+  return box;
+}
+
 function selectedModel(): ModelId {
-  return (form.querySelector<HTMLInputElement>('input[name="model"]:checked')?.value as ModelId) ?? "standard";
+  // High quality is not available yet, whatever an older song was made with
+  return "standard";
 }
 
 const PLAN_NAME = "Strict";
@@ -516,6 +597,7 @@ function startJobs(jobs: Omit<Job, "started">[], source = "form") {
       blocked: !gpuSupported,
     });
   }
+  jobs = jobs.map((job) => (job.settings.model === "standard" ? job : { ...job, settings: { ...job.settings, model: "standard" } }));
   if (!gpuSupported) {
     showError("This browser or computer can't make songs. See the note at the top of the page.");
     return;

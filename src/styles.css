@@ -1752,3 +1752,79 @@ input[type="range"]::-moz-range-thumb {
 @media (prefers-reduced-motion: reduce) {
   .words-line, .is-timed .word { transition: none; }
 }
+
+/* ---------- High quality: coming soon, with a waitlist ---------- */
+.field .model-option.is-soon {
+  cursor: default;
+  border-style: dashed;
+}
+.model-option.is-soon input {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.model-option.is-soon strong,
+.model-option.is-soon > span {
+  opacity: 0.7;
+}
+.model-option .soon {
+  font-style: normal;
+  font-weight: 500;
+  font-size: 12px;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.waitlist {
+  grid-column: 2;
+  margin-top: 8px;
+}
+.waitlist-row {
+  display: flex;
+  gap: 8px;
+  max-width: 420px;
+}
+.waitlist-row input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  color: var(--ink);
+}
+.waitlist-btn {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--brand);
+  color: #fff;
+  cursor: pointer;
+}
+.waitlist-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.waitlist-note,
+.waitlist-done {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.waitlist-done {
+  font-size: 14px;
+  color: var(--ink);
+}
+.waitlist-trap {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
