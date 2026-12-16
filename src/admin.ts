@@ -533,7 +533,7 @@ function visitCard(visit: Visit, filterable: boolean) {
       }</span>
       <span class="when" title="${new Date(visit.newest).toLocaleString("en-GB")}">${ago(visit.newest)}${span > 60_000 ? ` · ${Math.round(span / 60_000)} min visit` : ""}</span>
     </div>
-    <ol class="steps">${steps
+    <ol class="steps">${(steps.length > 18 ? [...steps.slice(0, 3), ["more", `… ${steps.length - 15} more`, 1] as [string, string, number], ...steps.slice(-12)] : steps)
       .map(([kind, text, n]) => `<li class="step ${kind}">${esc(text)}${n > 1 ? ` <b>×${n}</b>` : ""}</li>`)
       .join("")}</ol>`;
   li.querySelector<HTMLButtonElement>("[data-v]")?.addEventListener("click", () => {

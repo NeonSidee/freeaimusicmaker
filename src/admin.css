@@ -791,3 +791,7 @@ tr:last-child td {
 .dash > .fold {
   width: 100%;
 }
+.step.more {
+  border-style: dashed;
+  color: var(--muted);
+}
