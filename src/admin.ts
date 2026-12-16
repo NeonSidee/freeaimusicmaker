@@ -529,13 +529,19 @@ function visitCard(visit: Visit, filterable: boolean) {
     <div class="visit-head">
       <span class="visit-place">${flag(r.country)} ${esc(place || "Unknown place")}</span>
       <span class="visit-meta">${esc(r.browser ?? "")} · ${esc(r.os ?? "")} · ${esc(r.device ?? "")}${
-        filterable ? ` · <button class="link" data-v="${esc(visit.visitor)}">${esc(visit.visitor.slice(0, 6))}</button>` : ""
+        filterable ? ` · <button class="link" data-v="${esc(visit.visitor)}">${esc(visit.visitor.slice(0, 6))}</button> · <button class="link mine" data-mine="${esc(visit.visitor)}">That's me</button>` : ""
       }</span>
       <span class="when" title="${new Date(visit.newest).toLocaleString("en-GB")}">${ago(visit.newest)}${span > 60_000 ? ` · ${Math.round(span / 60_000)} min visit` : ""}</span>
     </div>
     <ol class="steps">${(steps.length > 18 ? [...steps.slice(0, 3), ["more", `… ${steps.length - 15} more`, 1] as [string, string, number], ...steps.slice(-12)] : steps)
       .map(([kind, text, n]) => `<li class="step ${kind}">${esc(text)}${n > 1 ? ` <b>×${n}</b>` : ""}</li>`)
       .join("")}</ol>`;
+  li.querySelector<HTMLButtonElement>("[data-mine]")?.addEventListener("click", async () => {
+    if (!confirm("Move this visitor out of the stats and into Your own devices?")) return;
+    const res = await post("mine", { visitor: visit.visitor });
+    alertBox(res.ok ? "Moved. To stop that device counting from now on, open freeaimusicmaker.com/?me on it once." : "Couldn't move it.");
+    void load();
+  });
   li.querySelector<HTMLButtonElement>("[data-v]")?.addEventListener("click", () => {
     eventFilter = { ...eventFilter, visitor: visit.visitor };
     void feed(true);

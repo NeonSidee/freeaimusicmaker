@@ -223,6 +223,18 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     return json({ ok: true });
   }
 
+  // "That's me": move one visitor's events out of the stats, into the owner's own list
+  if (path === "mine" && method === "POST") {
+    const body = (await request.json().catch(() => ({}))) as { visitor?: string };
+    if (!body.visitor || !/^[0-9a-f]{16}$/.test(body.visitor)) return json({ error: "Bad visitor." }, { status: 400 });
+    await ensureSchema(env);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO own_events (ts, type, visitor, country, city, browser, os, device, props) SELECT ts, type, visitor, country, city, browser, os, device, props FROM events WHERE visitor = ?").bind(body.visitor),
+      env.DB.prepare("DELETE FROM events WHERE visitor = ?").bind(body.visitor),
+    ]);
+    return json({ ok: true });
+  }
+
   if (path === "waitlist" && method === "GET") {
     await ensureSchema(env);
     return json((await env.DB.prepare("SELECT email, created, country, source FROM waitlist ORDER BY created DESC LIMIT 5000").all()).results);
