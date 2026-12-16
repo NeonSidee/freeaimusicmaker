@@ -230,6 +230,8 @@ function missing(part: Part): number {
   const size = PART_BYTES[part];
   const finished = part !== "shared" && localStorage.getItem(readyKey(part)) === "1";
   if (have >= size * 0.97 || (finished && have >= size * 0.5)) return 0;
+  // The sizes are estimates: a few tens of MB short is the estimate being off, not a download left
+  if (have > 0 && size - have < 80e6) return 0;
   return Math.max(size * 0.03, size - have);
 }
 
