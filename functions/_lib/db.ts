@@ -29,6 +29,8 @@ const SCHEMA = [
     country TEXT,
     source TEXT
   )`,
+  `CREATE TABLE IF NOT EXISTS waitlist_tries (who TEXT NOT NULL, ts INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS waitlist_tries_who ON waitlist_tries (who, ts)`,
   `CREATE TABLE IF NOT EXISTS passkeys (
     id TEXT PRIMARY KEY,
     public_key TEXT NOT NULL,

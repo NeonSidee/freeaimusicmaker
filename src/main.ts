@@ -1157,7 +1157,7 @@ interface WordsBlock {
   fail(): void;
 }
 
-function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
+function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLElement): WordsBlock {
   let song = initial;
   let failed = false;
   const el = document.createElement("div");
@@ -1189,12 +1189,27 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
   panel.append(sheet, status);
   el.append(toggle, panel);
 
-  let timed: { span: HTMLSpanElement; line: HTMLElement; s: number; e: number }[] = [];
+  // While the song plays, the line under the title becomes a strip of the
+  // lyrics that slides along, the word being sung kept in the middle
+  const ticker = document.createElement("div");
+  ticker.className = "ticker";
+  ticker.hidden = true;
+  ticker.setAttribute("aria-hidden", "true");
+  const track = document.createElement("div");
+  track.className = "ticker-track";
+  ticker.append(track);
+  meta.after(ticker);
+  let centers: number[] = [];
+  let measuredWidth = -1;
+
+  let timed: { span: HTMLSpanElement; tick: HTMLSpanElement; line: HTMLElement; s: number; e: number }[] = [];
   let current = -1;
   let currentLine: HTMLElement | undefined;
 
   const render = () => {
     sheet.replaceChildren();
+    track.replaceChildren();
+    measuredWidth = -1;
     timed = [];
     current = -1;
     currentLine = undefined;
@@ -1210,18 +1225,29 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
       }
       const p = document.createElement("p");
       p.className = "words-line";
+      if (track.childElementCount > 0) {
+        const sep = document.createElement("span");
+        sep.className = "tsep";
+        sep.textContent = "/";
+        track.append(sep);
+      }
       line.words.forEach((word, i) => {
         const span = document.createElement("span");
         span.className = "word";
         span.textContent = word.text;
+        const tick = document.createElement("span");
+        tick.className = "tword";
+        tick.textContent = word.text;
+        track.append(tick);
         if (word.s !== undefined && word.e !== undefined) {
           const s = word.s;
-          timed.push({ span, line: p, s, e: word.e });
+          timed.push({ span, tick, line: p, s, e: word.e });
           span.addEventListener("click", () => {
             audio.currentTime = s;
             paint();
           });
         } else if (anyTimed) {
+          tick.classList.add("missed");
           span.classList.add("missed");
           span.title = "Not heard in the song";
         }
@@ -1277,13 +1303,23 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
     }
     if (found !== current) {
       const from = Math.min(found, current), to = Math.max(found, current);
-      for (let i = Math.max(0, from); i <= to; i++) timed[i]!.span.classList.toggle("done", i < found);
-      if (current >= 0) timed[current]!.span.classList.remove("now");
+      for (let i = Math.max(0, from); i <= to; i++) {
+        timed[i]!.span.classList.toggle("done", i < found);
+        timed[i]!.tick.classList.toggle("done", i < found);
+      }
+      if (current >= 0) {
+        timed[current]!.span.classList.remove("now");
+        timed[current]!.tick.classList.remove("now");
+      }
       current = found;
     }
     const word = timed[current];
     const singing = word !== undefined && t < word.e + 0.35;
-    if (word) word.span.classList.toggle("now", singing);
+    if (word) {
+      word.span.classList.toggle("now", singing);
+      word.tick.classList.toggle("now", singing);
+    }
+    slide(t);
     const line = word?.line;
     if (line !== currentLine) {
       currentLine?.classList.remove("active");
@@ -1291,6 +1327,26 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
       currentLine = line;
       if (line && !panel.hidden) sheet.scrollTo({ top: line.offsetTop - sheet.clientHeight / 2 + line.offsetHeight / 2, behavior: "smooth" });
     }
+  };
+  const slide = (t: number) => {
+    const show = timed.length > 0 && (!audio.paused || audio.currentTime > 0.05);
+    ticker.hidden = !show;
+    meta.hidden = show;
+    if (!show) return;
+    const width = ticker.clientWidth;
+    if (width !== measuredWidth) {
+      measuredWidth = width;
+      centers = timed.map((w) => w.tick.offsetLeft + w.tick.offsetWidth / 2);
+    }
+    // Glide between words in step with the singing
+    let pos = centers[0] ?? 0;
+    const k = current;
+    if (k >= 0) {
+      const a = timed[k]!, b = timed[k + 1];
+      pos = centers[k]!;
+      if (b && b.s > a.s) pos += (centers[k + 1]! - centers[k]!) * Math.min(1, Math.max(0, (t - a.s) / (b.s - a.s)));
+    }
+    track.style.transform = `translateX(${Math.round((width / 2 - pos) * 10) / 10}px)`;
   };
   let frame = 0;
   const loop = () => {
@@ -1303,6 +1359,8 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
     queueWords(song);
   });
   audio.addEventListener("seeked", paint);
+  audio.addEventListener("pause", paint);
+  audio.addEventListener("ended", () => requestAnimationFrame(paint));
   audio.addEventListener("timeupdate", () => {
     if (audio.paused) paint();
   });
@@ -1423,7 +1481,7 @@ function buildSong(song: SavedSong): SongNode {
   const body = document.createElement("div");
   body.className = "song-body";
   body.append(info, player);
-  const words = sungLyrics(song) ? wordsBlock(song, audio) : undefined;
+  const words = sungLyrics(song) ? wordsBlock(song, audio, meta) : undefined;
   if (words) body.append(words.el);
   li.append(body, actions);
   return { li, audio, urls: [wavUrl], words };
