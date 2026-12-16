@@ -916,7 +916,7 @@ function tuning(): Tuning {
   return {
     tier: override.tier ?? memoryTier(),
     // With plenty of ordinary memory, model parts that don't fit on the graphics card wait there
-    hostBytes: override.hostBytes ?? (((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 0) >= 16 ? 3e9 : 0),
+    hostBytes: override.hostBytes ?? (!PHONE && ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 0) >= 16 ? 3e9 : 0),
     reference: override.reference ?? (!FAST_ENGINE || referenceEngineRemembered()),
     fastOff: override.fastOff,
     simulate: override.simulate,

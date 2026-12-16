@@ -213,7 +213,7 @@ function sourcesFor(model: ModelId) {
 // How much graphics memory the song's buffers take, counted as they are made
 // and destroyed. Buffers left for the garbage collector count as still held,
 // so the peak errs on the high side.
-const gpuMeter = { now: 0, peak: 0 };
+const gpuMeter = { now: 0, peak: 0, stage: "start", byStage: {} as Record<string, number> };
 function meterGpu(device: GPUDevice) {
   gpuMeter.now = 0;
   gpuMeter.peak = 0;
@@ -223,6 +223,7 @@ function meterGpu(device: GPUDevice) {
     const size = descriptor.size;
     gpuMeter.now += size;
     if (gpuMeter.now > gpuMeter.peak) gpuMeter.peak = gpuMeter.now;
+    if (gpuMeter.now > (gpuMeter.byStage[gpuMeter.stage] ?? 0)) gpuMeter.byStage[gpuMeter.stage] = gpuMeter.now;
     const destroy = buffer.destroy.bind(buffer);
     let gone = false;
     buffer.destroy = () => {
@@ -478,11 +479,14 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, refe
   profileEvents = [];
   profileStart = performance.now();
   gpuMeter.peak = gpuMeter.now;
+  gpuMeter.stage = "start";
+  gpuMeter.byStage = {};
   const ace = await getEngine(settings.model);
   prof("engine", performance.now() - profileStart);
   const device = context!.device;
   const instrumental = lyricsFor(settings) === "[Instrumental]";
   const onProgress = (stage: string, completed: number, total: number) => {
+    gpuMeter.stage = stage.startsWith("dit.step") ? "dit" : stage;
     profileEvents.push([Math.round(performance.now() - profileStart), stage, completed, total]);
     post({ type: "stage", jobId, stage, completed, total });
   };
@@ -560,6 +564,7 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, refe
       fast: settings.fast,
       mode: appliedTuning,
       gpuPeakMb: Math.round(gpuMeter.peak / 1e6),
+      gpuStagesMb: Object.fromEntries(Object.entries(gpuMeter.byStage).map(([stage, bytes]) => [stage, Math.round(bytes / 1e6)])),
       gpuNowMb: Math.round(gpuMeter.now / 1e6),
       totalMs: Math.round(performance.now() - profileStart),
       generateMs: Math.round(generatedMs),
