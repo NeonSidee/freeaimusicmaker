@@ -248,7 +248,7 @@ function updateFirstRunNote() {
   const need = setupNeeds(selectedModel(), planWanted());
   firstRunEl.hidden = need.total === 0 || Boolean(activeJob);
   const first = `The first song needs a one-time download (about ${formatGb(need.main)}), so it takes a few extra minutes.`;
-  const strict = `You turned on "${PLAN_NAME}", so a helper first reads your lyrics and plans where every line goes. It needs a one-time download (about ${formatGb(need.planner)}), and songs take a few times longer to make.`;
+  const strict = `You turned on "${PLAN_NAME}", so we take extra care to sing every line. It needs a one-time download (about ${formatGb(need.planner)}), and songs take a few times longer to make.`;
   firstRunEl.textContent = [need.main > 0 ? first : "", need.planner > 0 ? strict : ""].filter(Boolean).join(" ");
 }
 modelOptions.addEventListener("change", updateFirstRunNote);
@@ -484,7 +484,7 @@ async function updateStorage() {
     storageSizeEl.textContent = `${formatGb(bytes)} saved`;
     storageTextEl.textContent = ready
       ? "The music AI is saved on this computer, so songs start quickly. Delete it to free the space; it downloads again next time."
-      : "Part of the music AI is saved on this computer. Setup carries on from there. Delete it to free the space.";
+      : "Part of the music AI is saved on this computer. The download carries on from there. Delete it to free the space.";
   } catch {
     storageLineEl.hidden = true;
   }
@@ -861,7 +861,7 @@ const STAGES: Stages = {
 // With "Stick to my lyrics" on, planning comes first and takes most of the time
 const PLAN_STAGES: Stages = {
   starting: { label: "Getting ready", from: 0, to: 0.02 },
-  "lm.load": { label: "Getting the lyrics helper ready", from: 0.02, to: 0.06 },
+  "lm.load": { label: "Getting ready for your lyrics", from: 0.02, to: 0.06 },
   "lm.cot": { label: "Reading your lyrics", from: 0.06, to: 0.24 },
   "lm.codes": { label: "Planning where each line goes", from: 0.24, to: 0.76 },
   conditioning: { label: "Reading your lyrics and sound", from: 0.76, to: 0.81 },
@@ -998,8 +998,8 @@ function renderDownload() {
   const what = setupOnlyPlanner
     ? `One-time extra download for "${PLAN_NAME}"`
     : activeJob.settings.plan && saved.planner < PART_BYTES.planner * 0.97
-      ? `One-time setup, with the extra part for "${PLAN_NAME}"`
-      : "One-time setup";
+      ? `One-time download, with the extra part for "${PLAN_NAME}"`
+      : "One-time download";
   downloadEl.textContent = `${what}: ${percent}% (${formatGb(have)} of about ${formatGb(approx)}). Keep this tab open.`;
 }
 
@@ -1260,7 +1260,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
     }
     const queued = wordsQueue.some((s) => s.id === song.id);
     if (wordsLoading && wordsLoading.total > 0 && wordsLoading.loaded < wordsLoading.total) {
-      status.textContent = `Getting the word follower ready: ${Math.floor((wordsLoading.loaded / wordsLoading.total) * 100)}%`;
+      status.textContent = `Getting ready to follow the words: ${Math.floor((wordsLoading.loaded / wordsLoading.total) * 100)}%`;
     } else status.textContent = queued ? "Waiting to follow the words…" : "Following the words…";
   };
 
