@@ -1603,14 +1603,15 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     const k = current;
     const a = k >= 0 ? timed[k] : undefined;
     const b = timed[k + 1];
-    // Only while someone is singing: from half a second before a line to a moment after it
+    // Only while someone is singing: from half a second before a line until 2 s after it,
+    // so short gaps between lines don't flicker to the notes
     // The description shows only while the song is paused or stopped
     const started = !audio.paused;
     const parts = lyricStretches;
     const singing =
       parts && parts.length > 0
-        ? parts.some(([s, e]) => t >= s - 0.5 && t <= e + 0.6)
-        : (a !== undefined && t < a.e + 1.2) || (b !== undefined && b.s - t < 0.5);
+        ? parts.some(([s, e]) => t >= s - 0.5 && t <= e + 2)
+        : (a !== undefined && t < a.e + 2) || (b !== undefined && b.s - t < 0.5);
     // With the full lyrics open below, the line under the title shows the notes instead
     const show = timed.length > 0 && started && singing && !panelOpen;
     if (subline.classList.contains("lyrics-on") !== show) shownPos = NaN; // arrive in place
