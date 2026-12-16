@@ -1,5 +1,5 @@
 // Songs are kept in this browser (IndexedDB) so a refresh doesn't lose them.
-import type { HeardWord } from "./lyrics";
+import type { HeardWord, Voiced } from "./lyrics";
 import type { SongSettings } from "./protocol";
 
 export interface SavedSong {
@@ -14,6 +14,8 @@ export interface SavedSong {
   readonly mp3?: Blob | undefined;
   /** When each word was heard in the song; absent until it has been listened to. */
   readonly heard?: readonly HeardWord[] | undefined;
+  /** When someone is singing, from the voice on its own; absent on songs followed the old way. */
+  readonly voiced?: Voiced | undefined;
 }
 
 const DB_NAME = "songgen";
@@ -72,10 +74,10 @@ export async function renameSong(id: string, title: string): Promise<void> {
 }
 
 /** Add the heard words to a saved song. */
-export async function attachHeard(id: string, heard: readonly HeardWord[]): Promise<void> {
+export async function attachHeard(id: string, heard: readonly HeardWord[], voiced?: Voiced): Promise<void> {
   try {
     const song = await run<SavedSong | undefined>("readonly", (s) => s.get(id) as IDBRequest<SavedSong | undefined>);
-    if (song) await run("readwrite", (s) => s.put({ ...song, heard }));
+    if (song) await run("readwrite", (s) => s.put({ ...song, heard, voiced }));
   } catch (error) {
     console.warn("Could not save the word timing", error);
   }

@@ -107,6 +107,9 @@ export interface HeardWord {
   readonly e: number;
 }
 
+/** Stretches of the song where someone is singing: [start, end] in seconds. */
+export type Voiced = readonly (readonly [number, number])[];
+
 /** A lyric word with the time it is sung; no time when it seems to be skipped. */
 export interface TimedWord {
   readonly text: string;
@@ -147,7 +150,45 @@ function sameWord(a: string, b: string): boolean {
  * words between anchors are spread over the time between them, by length. Where
  * there is no room for them (anchors almost back to back), they were not sung.
  */
-export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeconds: number): TimedLine[] {
+export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeconds: number, voiced?: Voiced): TimedLine[] {
+  if (!voiced || voiced.length === 0) return alignPlain(lyrics, heard, songSeconds);
+  // Words can only be sung while someone is singing. The guessing for words
+  // nobody heard is done on a clock that only runs during singing, then put
+  // back on the song's clock; words that were heard keep their own times.
+  const toSung = (t: number) => {
+    let sung = 0;
+    for (const [s, e] of voiced) {
+      if (t <= s) break;
+      sung += Math.min(t, e) - s;
+    }
+    return sung;
+  };
+  const toSong = (sung: number) => {
+    let left = sung;
+    for (const [s, e] of voiced) {
+      if (left <= e - s) return s + Math.max(0, left);
+      left -= e - s;
+    }
+    return voiced[voiced.length - 1]![1];
+  };
+  const lines = alignPlain(lyrics, heard.map((h) => ({ t: h.t, s: toSung(h.s), e: Math.max(toSung(h.e), toSung(h.s) + 0.05) })), toSung(songSeconds));
+  const exact = alignPlain(lyrics, heard, songSeconds);
+  lines.forEach((line, l) =>
+    line.words.forEach((word, w) => {
+      const real = exact[l]!.words[w]!;
+      if (word.heard && real.heard) {
+        word.s = real.s;
+        word.e = real.e;
+      } else if (word.s !== undefined && word.e !== undefined) {
+        word.s = toSong(word.s);
+        word.e = Math.max(word.s + 0.1, toSong(word.e));
+      }
+    }),
+  );
+  return lines;
+}
+
+function alignPlain(lyrics: string, heard: readonly HeardWord[], songSeconds: number): TimedLine[] {
   const lines: TimedLine[] = [];
   for (const raw of tidyLyrics(lyrics).split("\n")) {
     const line = raw.trim();

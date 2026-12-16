@@ -6,7 +6,7 @@ import type { WordsReply, WordsRequest } from "./words.worker";
 import type { Mp3Reply, Mp3Request } from "./mp3.worker";
 import { CACHE_NAME } from "./cache";
 import { nextExample } from "./examples";
-import { alignWords, detectLanguage, singingSeconds, type HeardWord } from "./lyrics";
+import { alignWords, detectLanguage, singingSeconds, type HeardWord, type Voiced } from "./lyrics";
 import { MODELS, PLANNER_APPROX_BYTES, PLANNER_EXTRA_BYTES, PLANNER_MARKER, SHARED_APPROX_BYTES, formatGb, type ModelId } from "./models";
 import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
 import { memoryTier, rememberTier, rendererName } from "./tier";
@@ -1068,7 +1068,7 @@ let wordsWorker: Worker | undefined;
 let wordsBusy = false;
 let wordsLoading: { loaded: number; total: number } | undefined;
 const wordsQueue: SavedSong[] = [];
-const wordsWaiting = new Map<string, { resolve: (words: HeardWord[]) => void; reject: (error: Error) => void }>();
+const wordsWaiting = new Map<string, { resolve: (result: { words: HeardWord[]; voiced: Voiced }) => void; reject: (error: Error) => void }>();
 
 const sungLyrics = (song: SavedSong) => !song.settings.instrumental && song.settings.lyrics.trim() !== "";
 
@@ -1093,7 +1093,7 @@ function getWordsWorker(): Worker {
         wordsLoading = { loaded: message.loaded, total: message.total };
         for (const node of songNodes.values()) node.words?.refresh();
       } else if (message.type === "words") {
-        wordsWaiting.get(message.id)?.resolve(message.words);
+        wordsWaiting.get(message.id)?.resolve({ words: message.words, voiced: message.voiced });
         wordsWaiting.delete(message.id);
       } else if (message.type === "error" && message.id) {
         wordsWaiting.get(message.id)?.reject(new Error(message.message));
@@ -1104,20 +1104,18 @@ function getWordsWorker(): Worker {
   return wordsWorker;
 }
 
-/** 16 kHz mono, what the listening model takes. */
-async function songAt16k(wav: Blob): Promise<Float32Array> {
-  const decoder = new OfflineAudioContext(1, 16000, 16000);
+/** The song as 44.1 kHz stereo, what the voice separation takes. */
+async function songStereo(wav: Blob): Promise<[Float32Array, Float32Array]> {
+  const decoder = new OfflineAudioContext(2, 1, 44100);
   const buffer = await decoder.decodeAudioData(await wav.arrayBuffer());
-  const out = new Float32Array(buffer.length);
-  for (let c = 0; c < buffer.numberOfChannels; c++) {
-    const data = buffer.getChannelData(c);
-    for (let i = 0; i < data.length; i++) out[i]! += data[i]! / buffer.numberOfChannels;
-  }
-  return out;
+  const left = new Float32Array(buffer.getChannelData(0));
+  const right = buffer.numberOfChannels > 1 ? new Float32Array(buffer.getChannelData(1)) : new Float32Array(left);
+  return [left, right];
 }
 
 function queueWords(song: SavedSong) {
-  if (!wordsEnabled || song.heard || !sungLyrics(song) || wordsQueue.some((s) => s.id === song.id)) return;
+  // Songs followed before the voice was separated get followed again, properly
+  if (!wordsEnabled || (song.heard && song.voiced) || !sungLyrics(song) || wordsQueue.some((s) => s.id === song.id)) return;
   wordsQueue.push(song);
   void pumpWords();
 }
@@ -1130,17 +1128,17 @@ async function pumpWords() {
   wordsBusy = true;
   songNodes.get(song.id)?.words?.refresh();
   try {
-    const audio = await songAt16k(song.wav);
-    const words = await new Promise<HeardWord[]>((resolve, reject) => {
+    const [left, right] = await songStereo(song.wav);
+    const { words, voiced } = await new Promise<{ words: HeardWord[]; voiced: Voiced }>((resolve, reject) => {
       wordsWaiting.set(song.id, { resolve, reject });
-      const request: WordsRequest = { type: "listen", id: song.id, audio, language: song.settings.language || "en" };
-      getWordsWorker().postMessage(request, [audio.buffer]);
+      const request: WordsRequest = { type: "listen", id: song.id, left, right, language: song.settings.language || "en" };
+      getWordsWorker().postMessage(request, [left.buffer, right.buffer]);
     });
     wordsLoading = undefined;
     localStorage.setItem(WORDS_KEY, "1");
     updateFirstRunNote();
-    const done = { ...song, heard: words };
-    await attachHeard(song.id, words);
+    const done = { ...song, heard: words, voiced };
+    await attachHeard(song.id, words, voiced);
     songNodes.get(song.id)?.words?.setSong(done);
     track("words", { seconds: Math.round(song.durationSeconds), heard: words.length });
   } catch (error) {
@@ -1230,7 +1228,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     timed = [];
     current = -1;
     currentLine = undefined;
-    const lines = alignWords(song.settings.lyrics, song.heard ?? [], song.durationSeconds);
+    const lines = alignWords(song.settings.lyrics, song.heard ?? [], song.durationSeconds, song.voiced);
     const anyTimed = lines.some((line) => line.words.some((w) => w.s !== undefined));
     for (const line of lines) {
       if (line.tag !== undefined) {
@@ -1364,7 +1362,11 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     // Only while someone is singing: from half a second before a line to a moment after it
     // The description shows only while the song is paused or stopped
     const started = !audio.paused;
-    const singing = (a !== undefined && t < a.e + 1.2) || (b !== undefined && b.s - t < 0.5);
+    const parts = song.voiced;
+    const singing =
+      parts && parts.length > 0
+        ? parts.some(([s, e]) => t >= s - 0.5 && t <= e + 0.6)
+        : (a !== undefined && t < a.e + 1.2) || (b !== undefined && b.s - t < 0.5);
     const show = timed.length > 0 && started && singing;
     if (subline.classList.contains("lyrics-on") !== show) shownPos = NaN; // arrive in place
     subline.classList.toggle("lyrics-on", show);
@@ -1535,10 +1537,24 @@ function buildSong(song: SavedSong): SongNode {
   const againButton = iconButton(AGAIN_ICON, "", "Make another version", () =>
     startJobs([{ id: crypto.randomUUID(), settings: song.settings, seed: randomSeed(), versionLabel: "" }], "again"),
   );
+  const editButton = iconButton(EDIT_ICON, "", "Edit and make again", () => {
+    // Put this song's words and sound back in the form to change them
+    const st = song.settings;
+    lyricsEl.value = st.instrumental ? "" : st.lyrics;
+    styleEl.value = st.style;
+    bpmEl.value = st.bpm ? String(st.bpm) : "";
+    keyEl.value = st.keyscale ?? "";
+    planEl.checked = st.plan === true && !st.instrumental;
+    autoInstrumental();
+    syncChips();
+    track("edit");
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+    lyricsEl.focus({ preventScroll: true });
+  });
   const deleteButton = iconButton(TRASH_ICON, "", "Delete", () => void deleteSong(song.id).then(() => renderSongs()));
   deleteButton.classList.add("delete");
   againButton.classList.add("push-right");
-  actions.append(mp3Button, wavButton, shareButton, againButton, deleteButton);
+  actions.append(mp3Button, wavButton, shareButton, againButton, editButton, deleteButton);
 
   info.className = "song-info";
   const body = document.createElement("div");
@@ -1632,6 +1648,7 @@ async function shareSong(song: SavedSong, fileName: string) {
   }
 }
 
+const EDIT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
 const AGAIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"/></svg>';
 const TRASH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>';
 

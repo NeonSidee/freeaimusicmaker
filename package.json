@@ -16,7 +16,9 @@
     "@huggingface/transformers": "^3.7.5",
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.1",
-    "@zeon.net/ace-step-webgpu": "0.1.0"
+    "@zeon.net/ace-step-webgpu": "0.1.0",
+    "demucs-web": "^1.0.2",
+    "onnxruntime-web": "^1.22.0-dev.20250409-89f8206ba4"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261214.1",
