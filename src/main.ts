@@ -362,7 +362,12 @@ bpmEl.addEventListener("input", updateLengths);
 function matchLanguage() {
   detectedLanguage = detectLanguage(lyricsEl.value) ?? "en";
   autoOption.text = `Auto (${LANGUAGES.find(([code]) => code === detectedLanguage)?.[1] ?? "English"})`;
+  // "Auto (English)" already stands for English: don't list it twice
+  for (const option of languageEl.options) {
+    if (option !== autoOption) option.hidden = option.value === detectedLanguage && !option.selected;
+  }
 }
+languageEl.addEventListener("change", matchLanguage);
 
 function lyricsChanged() {
   updatePlanHint();
