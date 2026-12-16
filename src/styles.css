@@ -1665,8 +1665,40 @@ input[type="range"]::-moz-range-thumb {
 
 /* ---------- words lit up as they're sung ---------- */
 .song-words {
-  margin-top: 14px;
+  margin-top: 10px;
   text-align: center;
+}
+.words-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.words-toggle:hover {
+  color: var(--ink);
+}
+.words-toggle svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 150ms;
+}
+.words-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.words-panel {
+  margin-top: 6px;
 }
 .words-sheet {
   position: relative; /* lines measure their place from here */

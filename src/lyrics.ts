@@ -266,3 +266,51 @@ export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeco
   if (lineEnd + 1 < n) spreadLines(lineEnd + 1, n - 1, tail, Math.min(end, tail + (n - 1 - lineEnd) * 0.5));
   return lines;
 }
+
+// ---------- which language the words are in ----------
+
+// Short, very common words, for languages written in the Latin alphabet
+const COMMON: Record<string, string> = {
+  en: "the and you i to of my in me is it that on your we for be with all this what so don't i'm can't",
+  es: "el la los las que de y en un una mi tu yo es por con no se me te lo pero como más corazón",
+  pt: "o os as que de e em um uma eu você meu não se com por para mais é minha coração",
+  fr: "le la les et de des un une je tu il est dans pour pas que qui mon ma moi toi avec sur",
+  de: "der die das und ich du nicht ist ein eine mit mich dich mein auf für zu sie wir es",
+  it: "il lo la gli le e di che un una io tu non mi ti per con sono è mio cuore",
+  nl: "de het een en ik jij je niet is van dat met mijn op voor wij zijn maar",
+  pl: "i w się nie na że to jest jak ja ty mnie z do co mój tak ale",
+  lt: "ir aš tu ne kad su į man tave mano jis ji tai kaip",
+  tr: "ve bir bu ben sen ne için çok da de gibi beni seni ama",
+  id: "dan yang aku kamu di ini itu tidak ke dengan cinta untuk akan",
+  vi: "và em anh là có không của tôi một những người yêu",
+  sv: "och jag du det är att en som inte på min med för vi",
+  no: "og jeg du det er at en som ikke på min med for vi meg deg",
+  da: "og jeg du det er at en som ikke på min med for vi mig dig",
+  fi: "ja minä sinä on ei se että kun niin mutta olen sinun",
+  ro: "și eu tu nu de la în cu mai pe ce o un te mă",
+  cs: "a je se na že to v já ty ne jsem s do mě tě",
+  hu: "a az és én te nem hogy egy is van meg de",
+  tl: "ang ng sa at ko mo ako ikaw na hindi mga ka siya",
+};
+// Letters that only some of them use
+const LETTERS: [RegExp, string][] = [
+  [/[ñ¿¡]/g, "es"], [/[ãõ]/g, "pt"], [/[ß]/g, "de"], [/[ąęłśźżńć]/g, "pl"], [/[ėįųū]/g, "lt"],
+  [/[ığş]/g, "tr"], [/[ășțâ]/g, "ro"], [/[őű]/g, "hu"], [/[řěů]/g, "cs"], [/[đơư]/g, "vi"], [/[øæ]/g, "no"],
+];
+const COMMON_SETS = Object.entries(COMMON).map(([code, words]) => [code, new Set(words.split(" "))] as const);
+
+/** The language the lyrics are written in, or undefined when it can't be told. */
+export function detectLanguage(text: string): string | undefined {
+  const byScript = languagesForScript(text);
+  if (byScript.length > 0) return byScript[0];
+  const sung = tidyLyrics(text).split("\n").filter((line) => line.trim() && !isTag(line)).join(" ").toLowerCase().replace(/\u2019/g, "'");
+  const words = sung.match(/[\p{L}']+/gu) ?? [];
+  if (words.length < 6) return undefined;
+  const score = new Map<string, number>();
+  for (const [code, set] of COMMON_SETS) score.set(code, words.filter((w) => set.has(w)).length);
+  for (const [pattern, code] of LETTERS) score.set(code, (score.get(code) ?? 0) + (sung.match(pattern)?.length ?? 0) * 2);
+  const ranked = [...score].sort((a, b) => b[1] - a[1]);
+  const [best, second] = ranked;
+  if (!best || best[1] < 2 || best[1] === second?.[1]) return undefined;
+  return best[0];
+}

@@ -6,7 +6,7 @@ import type { WordsReply, WordsRequest } from "./words.worker";
 import type { Mp3Reply, Mp3Request } from "./mp3.worker";
 import { CACHE_NAME } from "./cache";
 import { nextExample } from "./examples";
-import { alignWords, languagesForScript, singingSeconds, type HeardWord } from "./lyrics";
+import { alignWords, detectLanguage, singingSeconds, type HeardWord } from "./lyrics";
 import { MODELS, PLANNER_APPROX_BYTES, PLANNER_EXTRA_BYTES, PLANNER_MARKER, SHARED_APPROX_BYTES, formatGb, type ModelId } from "./models";
 import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
 import { memoryTier, rememberTier, rendererName } from "./tier";
@@ -58,7 +58,12 @@ const NOTES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 
 // ---------- form setup ----------
 
+// "Auto" goes by the words themselves; English when they don't say
+const autoOption = new Option("Auto (English)", "auto");
+languageEl.add(autoOption);
 for (const [code, name] of LANGUAGES) languageEl.add(new Option(name, code));
+languageEl.value = "auto";
+let detectedLanguage = "en";
 for (const note of NOTES) {
   keyEl.add(new Option(`${note} major`, `${note} major`));
   keyEl.add(new Option(`${note} minor`, `${note} minor`));
@@ -269,10 +274,8 @@ function updateLengths() {
   lengthInputs.forEach((input, slot) => (input.checked = slot === pick));
   if (need > longest) {
     lengthNote.textContent = `These words need more than ${lengthName(longest)}, so some lines may get skipped. Shorter lyrics work best.`;
-  } else if (need > LENGTHS[0]!) {
-    lengthNote.textContent = `Your words need about ${lengthName(need)}, so the song can't be shorter.`;
   }
-  lengthNote.hidden = need <= LENGTHS[0]!;
+  lengthNote.hidden = need <= longest;
 }
 lengthInputs.forEach((input, slot) =>
   input.addEventListener("change", () => {
@@ -283,21 +286,9 @@ bpmEl.addEventListener("input", updateLengths);
 
 // Lyrics in another alphabet are sung in a matching language unless the person
 // picked one themselves.
-let languagePicked = false;
-let languageBefore: string | undefined;
-languageEl.addEventListener("change", () => {
-  languagePicked = true;
-});
 function matchLanguage() {
-  if (languagePicked) return;
-  const fits = languagesForScript(lyricsEl.value);
-  if (fits.length > 0 && !fits.includes(languageEl.value)) {
-    languageBefore ??= languageEl.value;
-    languageEl.value = fits[0]!;
-  } else if (fits.length === 0 && languageBefore !== undefined) {
-    languageEl.value = languageBefore;
-    languageBefore = undefined;
-  }
+  detectedLanguage = detectLanguage(lyricsEl.value) ?? "en";
+  autoOption.text = `Auto (${LANGUAGES.find(([code]) => code === detectedLanguage)?.[1] ?? "English"})`;
 }
 
 function lyricsChanged() {
@@ -488,7 +479,7 @@ function readSettings(): SongSettings {
     lyrics: lyricsEl.value,
     instrumental: instrumentalEl.checked,
     durationSeconds: chosenLength(),
-    language: languageEl.value,
+    language: languageEl.value === "auto" ? detectedLanguage : languageEl.value,
     bpm: Number.isFinite(bpm) ? Math.min(220, Math.max(40, bpm)) : undefined,
     keyscale: keyEl.value || undefined,
     seed: Number.isFinite(seed) && seed >= 0 ? seed : undefined,
@@ -1096,11 +1087,29 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
   let failed = false;
   const el = document.createElement("div");
   el.className = "song-words";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "words-toggle";
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.innerHTML = '<span>Lyrics</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+  const panel = document.createElement("div");
+  panel.className = "words-panel";
+  panel.hidden = true;
+  toggle.addEventListener("click", () => {
+    const open = panel.hidden;
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    if (open) {
+      currentLine = undefined;
+      paint();
+    }
+  });
   const sheet = document.createElement("div");
   sheet.className = "words-sheet";
   const status = document.createElement("p");
   status.className = "words-status small";
-  el.append(sheet, status);
+  panel.append(sheet, status);
+  el.append(toggle, panel);
 
   let timed: { span: HTMLSpanElement; line: HTMLElement; s: number; e: number }[] = [];
   let current = -1;
@@ -1202,7 +1211,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
       currentLine?.classList.remove("active");
       line?.classList.add("active");
       currentLine = line;
-      if (line && !audio.paused) sheet.scrollTo({ top: line.offsetTop - sheet.clientHeight / 2 + line.offsetHeight / 2, behavior: "smooth" });
+      if (line && !panel.hidden) sheet.scrollTo({ top: line.offsetTop - sheet.clientHeight / 2 + line.offsetHeight / 2, behavior: "smooth" });
     }
   };
   let frame = 0;
