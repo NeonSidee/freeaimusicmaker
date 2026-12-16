@@ -234,6 +234,7 @@ function setupNeeds(model: ModelId, plan: boolean) {
 
 async function checkSetup() {
   Object.assign(saved, await readSaved());
+  setupKnown = true;
   for (const id of Object.keys(MODELS) as ModelId[]) {
     setupDone[id] = setupNeeds(id, false).total === 0;
     // People clear site data and browsers evict storage: forget a setup that is gone
@@ -246,7 +247,15 @@ async function checkSetup() {
 }
 
 // Only shown while there is still something to download for the song as set up.
+// Nothing is said about downloads until we've looked at what's already saved,
+// so a returning visitor never sees the note flash up and vanish
+let setupKnown = false;
+
 function updateFirstRunNote() {
+  if (!setupKnown) {
+    firstRunEl.hidden = true;
+    return;
+  }
   const need = setupNeeds(selectedModel(), planWanted());
   firstRunEl.hidden = need.total === 0 || Boolean(activeJob);
   // Rounded first, so the parts add up to the total shown

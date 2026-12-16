@@ -2207,3 +2207,20 @@ input[type="range"]::-moz-range-thumb {
 .song-seed:hover {
   opacity: 0.8;
 }
+
+/* Things that appear once the page knows about them fade in, never pop */
+@keyframes appear {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+#first-run:not([hidden]),
+#storage-line:not([hidden]),
+#songs-section:not([hidden]),
+#error:not([hidden]),
+.song,
+.length-note:not([hidden]) {
+  animation: appear 260ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  #first-run, #storage-line, #songs-section, #error, .song, .length-note { animation: none !important; }
+}
