@@ -1211,7 +1211,12 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   const subline = document.createElement("div");
   subline.className = "subline";
   meta.before(subline);
-  subline.append(meta, ticker);
+  // In an instrumental break mid-song, little notes hop until the singing returns
+  const notes = document.createElement("div");
+  notes.className = "break-notes";
+  notes.setAttribute("aria-hidden", "true");
+  notes.innerHTML = "<span>♪</span><span>♫</span><span>♪</span><span>♫</span><span>♪</span>";
+  subline.append(meta, ticker, notes);
   let measuredWidth = -1;
   let shownPos = NaN;
   let lastFrame = 0;
@@ -1353,6 +1358,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     const show = timed.length > 0 && started && singing;
     if (subline.classList.contains("lyrics-on") !== show) shownPos = NaN; // arrive in place
     subline.classList.toggle("lyrics-on", show);
+    subline.classList.toggle("break-on", timed.length > 0 && started && !singing && a !== undefined && b !== undefined);
     if (!show) return;
     const width = ticker.clientWidth;
     if (width !== measuredWidth) {
