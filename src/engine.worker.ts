@@ -17,7 +17,7 @@ import {
   type ModelSource,
 } from "@zeon.net/ace-step-webgpu/core";
 import { BrowserCacheStorage } from "./cache";
-import { ReadAheadSource } from "./readahead";
+import { ReadAheadSource, releaseReadAhead, setLeanReadAhead } from "./readahead";
 import { tidyLyrics } from "./lyrics";
 import {
   BUNDLE_REPO,
@@ -82,6 +82,7 @@ function applyTuning(tuning: Tuning, model: ModelId) {
     high: large ? 6.5e9 : Number.POSITIVE_INFINITY,
     mid: 4.5e9,
     low: 1.3e9,
+    phone: 0,
   };
   switches.__aceReference = false;
   switches.__aceFastOff = tuning.fastOff;
@@ -91,7 +92,8 @@ function applyTuning(tuning: Tuning, model: ModelId) {
     hostBytes: tuning.hostBytes ?? 0,
   };
   // Longer windows waste less on overlap but need more scratch memory
-  switches.__aceVaeChunkFrames = tuning.tier === "max" ? 128 : tuning.tier === "low" ? 32 : 64;
+  switches.__aceVaeChunkFrames = tuning.tier === "max" ? 128 : tuning.tier === "low" || tuning.tier === "phone" ? 32 : 64;
+  setLeanReadAhead(tuning.tier === "phone");
 }
 
 /** Give back the graphics memory held between songs (the device stays). */
@@ -208,6 +210,32 @@ function sourcesFor(model: ModelId) {
   };
 }
 
+// How much graphics memory the song's buffers take, counted as they are made
+// and destroyed. Buffers left for the garbage collector count as still held,
+// so the peak errs on the high side.
+const gpuMeter = { now: 0, peak: 0 };
+function meterGpu(device: GPUDevice) {
+  gpuMeter.now = 0;
+  gpuMeter.peak = 0;
+  const create = device.createBuffer.bind(device);
+  device.createBuffer = (descriptor: GPUBufferDescriptor) => {
+    const buffer = create(descriptor);
+    const size = descriptor.size;
+    gpuMeter.now += size;
+    if (gpuMeter.now > gpuMeter.peak) gpuMeter.peak = gpuMeter.now;
+    const destroy = buffer.destroy.bind(buffer);
+    let gone = false;
+    buffer.destroy = () => {
+      if (!gone) {
+        gone = true;
+        gpuMeter.now -= size;
+      }
+      destroy();
+    };
+    return buffer;
+  };
+}
+
 async function getEngine(model: ModelId): Promise<AceStepWebGpu> {
   if (!context) {
     context = await requestAceDevice({
@@ -219,6 +247,7 @@ async function getEngine(model: ModelId): Promise<AceStepWebGpu> {
       }),
       onUncapturedError: (error) => console.error("GPU error:", error.message),
     });
+    meterGpu(context.device);
     const lostContext = context;
     void lostContext.lost.then((info) => {
       if (context !== lostContext) return;
@@ -272,6 +301,7 @@ function warm(model: ModelId, tuning: Tuning) {
       if (!controller.signal.aborted) console.warn("Warm-up stopped", error);
     }
   })().finally(() => {
+    releaseReadAhead();
     if (warming?.controller === controller) warming = undefined;
   });
   warming = { controller, done };
@@ -307,7 +337,7 @@ async function planSong(
   const device = context!.device;
   // The helper and the music model together need a big graphics card. On
   // smaller ones they take turns: the music model steps out while the helper plans.
-  const takeTurns = activeTier === "low" || activeTier === "mid";
+  const takeTurns = activeTier === "low" || activeTier === "mid" || activeTier === "phone";
   const keepLoaded = activeTier === "max" && settings.model !== "hq";
 
   device.pushErrorScope("out-of-memory");
@@ -414,7 +444,7 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
           restart();
           continue;
         }
-        if (!reference && tier !== "low" && (job.lost || isMemoryError(error))) {
+        if (!reference && tier !== "low" && tier !== "phone" && (job.lost || isMemoryError(error))) {
           // Not enough graphics memory to keep the model loaded: start over, lighter.
           console.warn("Retrying with less graphics memory", error);
           tier = "low";
@@ -434,6 +464,10 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
   } finally {
     reportBytes = undefined;
     if (currentJob?.id === jobId) currentJob = undefined;
+    // Download buffers are no use once the song is done
+    releaseReadAhead();
+    // A phone keeps nothing loaded between songs
+    if (tier === "phone") resetGpu();
   }
 }
 
@@ -443,6 +477,7 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, refe
   profileSums = {};
   profileEvents = [];
   profileStart = performance.now();
+  gpuMeter.peak = gpuMeter.now;
   const ace = await getEngine(settings.model);
   prof("engine", performance.now() - profileStart);
   const device = context!.device;
@@ -524,6 +559,8 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, refe
       seconds: settings.durationSeconds,
       fast: settings.fast,
       mode: appliedTuning,
+      gpuPeakMb: Math.round(gpuMeter.peak / 1e6),
+      gpuNowMb: Math.round(gpuMeter.now / 1e6),
       totalMs: Math.round(performance.now() - profileStart),
       generateMs: Math.round(generatedMs),
       sums: Object.fromEntries(

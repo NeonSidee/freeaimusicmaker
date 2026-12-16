@@ -17,7 +17,8 @@ export interface SongSettings {
 }
 
 /** How much graphics memory the engine may keep hold of between steps and songs. */
-export type MemoryTier = "max" | "high" | "mid" | "low";
+/** "phone": nothing is kept loaded; every part is read from storage as it is needed. */
+export type MemoryTier = "max" | "high" | "mid" | "low" | "phone";
 
 export interface Tuning {
   readonly tier: MemoryTier;

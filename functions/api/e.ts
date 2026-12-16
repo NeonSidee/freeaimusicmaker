@@ -7,6 +7,7 @@ const TYPES = new Set([
   "view", "gpu", "make", "done", "fail", "cancel", "setup_start", "setup_done",
   "download", "play", "example", "delete_cache", "theme", "show_more",
   "plan", "fit_fix", "words", "words_on", "waitlist", "share", "rename", "edit",
+  "crumb", "crash",
 ]);
 
 function cleanProps(input: unknown): string | null {

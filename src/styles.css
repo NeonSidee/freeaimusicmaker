@@ -2272,3 +2272,8 @@ input[type="range"]::-moz-range-thumb {
 @media (prefers-reduced-motion: reduce) {
   #first-run, #storage-line, #songs-section, #error, .song, .length-note { animation: none !important; }
 }
+
+/* Phones: Strict needs more memory than a phone's browser gives a page */
+.is-phone #plan-chip {
+  display: none;
+}

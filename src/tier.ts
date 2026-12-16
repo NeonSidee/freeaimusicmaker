@@ -66,7 +66,7 @@ export function tierFor(renderer: string, ramGb: number | undefined): MemoryTier
 
 const CAP_KEY = "songgen:tier";
 const CAP_DAYS = 7;
-const ORDER: MemoryTier[] = ["low", "mid", "high", "max"];
+const ORDER: MemoryTier[] = ["phone", "low", "mid", "high", "max"];
 
 export function rendererName(): string {
   try {
@@ -80,11 +80,24 @@ export function rendererName(): string {
   }
 }
 
+/** A phone or tablet. iPads ask for the desktop site and say "Macintosh", but have a touch screen. */
+export function isPhone(): boolean {
+  try {
+    // For trying phone mode on a computer
+    if (sessionStorage.getItem("songgen:phone") === "1") return true;
+  } catch {
+    /* storage blocked */
+  }
+  const ua = navigator.userAgent;
+  return /Mobi|Android|iPhone|iPad/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
 let detected: MemoryTier | undefined;
 
 /** The tier for this computer, lowered if a recent song ran out of memory. */
 export function memoryTier(): MemoryTier {
-  detected ??= tierFor(rendererName(), (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
+  // A browser tab on a phone gets a few GB at most, whatever the phone has
+  detected ??= isPhone() ? "phone" : tierFor(rendererName(), (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
   let tier = detected;
   try {
     const cap = JSON.parse(localStorage.getItem(CAP_KEY) ?? "null") as { tier: MemoryTier; at: number } | null;

@@ -10,6 +10,27 @@ import type { ModelFileInfo, ModelSource } from "@zeon.net/ace-step-webgpu/core"
 const CHUNK = 16 * 1024 * 1024; // 16 MiB per request
 const AHEAD = 24; // chunks kept in flight / buffered ahead (~384 MiB), so the line stays busy while the engine is
 const PARALLEL = 6; // simultaneous requests
+// A phone's browser tab has little memory: buffer far less there
+const LEAN_AHEAD = 2;
+const LEAN_PARALLEL = 3;
+
+/** Every source made, so their buffers can be handed back when a song is done. */
+const made = new Set<ReadAheadSource>();
+
+/**
+ * Drop everything buffered for download. Chunks fetched ahead but never asked
+ * for (the unused end of a file) would otherwise sit in memory for as long as
+ * the page is open.
+ */
+export function releaseReadAhead() {
+  for (const source of made) source.release();
+}
+
+let lean = false;
+/** Buffer little and fetch gently, for devices with little memory. */
+export function setLeanReadAhead(on: boolean) {
+  lean = on;
+}
 const SMALL = 1024 * 1024; // tiny reads (headers) go straight through
 // Files this small are read tensor by tensor, hundreds of tiny reads that would
 // each be their own slow request. They are fetched in chunks instead and kept
@@ -31,6 +52,12 @@ export class ReadAheadSource implements ModelSource {
 
   constructor(private readonly inner: ModelSource) {
     this.id = inner.id;
+    made.add(this);
+  }
+
+  release() {
+    this.reset();
+    this.currentPath = "";
   }
 
   readText(path: string, signal?: AbortSignal) {
@@ -65,7 +92,7 @@ export class ReadAheadSource implements ModelSource {
             this.queue.shift()?.();
           });
       };
-      if (this.active < PARALLEL) run();
+      if (this.active < (lean ? LEAN_PARALLEL : PARALLEL)) run();
       else this.queue.push(run);
     });
   }
@@ -120,7 +147,7 @@ export class ReadAheadSource implements ModelSource {
       const needed: Promise<ArrayBuffer>[] = [];
       for (let i = first; i <= last; i++) needed.push(this.chunk(path, i, fileSize));
       // A small file is read in no particular order and often only in part: look less far ahead
-      const ahead = smallFile ? 1 : AHEAD;
+      const ahead = smallFile ? 1 : lean ? LEAN_AHEAD : AHEAD;
       for (let i = last + 1; i <= Math.min(lastInFile, last + ahead); i++) void this.chunk(path, i, fileSize).catch(() => {});
 
       const parts = await Promise.all(needed);
@@ -133,7 +160,7 @@ export class ReadAheadSource implements ModelSource {
         out.set(new Uint8Array(part, from, to - from), offset);
         offset += to - from;
       });
-      if (!smallFile) {
+      if (!smallFile || lean) {
         // Chunks fully behind this read won't be needed again (reads go forward)
         for (let i = first; i < last; i++) this.chunks.delete(`${path}#${i}`);
         if (end % CHUNK === 0) this.chunks.delete(`${path}#${last}`);

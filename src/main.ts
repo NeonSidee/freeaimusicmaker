@@ -5,12 +5,17 @@ import { attachHeard, attachMp3, deleteSong, listSongs, renameSong, saveSong, ti
 import type { WordsReply, WordsRequest } from "./words.worker";
 import type { Mp3Reply, Mp3Request } from "./mp3.worker";
 import { CACHE_NAME } from "./cache";
-import { nextExample } from "./examples";
+import { EXAMPLES, nextExample } from "./examples";
 import { alignWords, detectLanguage, lyricParts, singingSeconds, type HeardWord, type Voiced } from "./lyrics";
 import { MODELS, PLANNER_APPROX_BYTES, PLANNER_EXTRA_BYTES, PLANNER_MARKER, SHARED_APPROX_BYTES, formatGb, type ModelId } from "./models";
 import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
-import { memoryTier, rememberTier, rendererName } from "./tier";
+import { isPhone, memoryTier, rememberTier, rendererName } from "./tier";
 import { track } from "./track";
+
+// Phones and tablets get a lighter way of working (see "phones" further down)
+const PHONE = isPhone();
+const PHONE_MAX_SECONDS = 120;
+document.documentElement.classList.toggle("is-phone", PHONE);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -223,7 +228,7 @@ function missing(part: Part): number {
 }
 
 /** The lyrics helper only works on songs that have words to sing. */
-const planWanted = () => planEl.checked && !instrumentalEl.checked && lyricsEl.value.trim() !== "";
+const planWanted = () => !PHONE && planEl.checked && !instrumentalEl.checked && lyricsEl.value.trim() !== "";
 
 function setupNeeds(model: ModelId, plan: boolean) {
   const main = missing(model) + missing("shared");
@@ -261,10 +266,16 @@ function updateFirstRunNote() {
   // Rounded first, so the parts add up to the total shown
   const gb = (bytes: number) => Math.round(bytes / 1e8) / 10;
   // The words that light up as they're sung come with the first download
-  const words = localStorage.getItem("songgen:wordsReady") === "1" ? 0 : 0.94e9;
+  const words = PHONE || localStorage.getItem("songgen:wordsReady") === "1" ? 0 : 0.94e9;
   const main = gb(need.main + (need.main > 0 ? words : 0)), extra = gb(need.planner);
   const lines: string[] = [];
-  if (need.main > 0) lines.push(`The first song needs a one-time download (about ${main.toFixed(1)} GB), so it takes a few extra minutes.`, "After that, songs start straight away.");
+  if (need.main > 0 && PHONE) lines.push(`The first song needs a one-time download (about ${main.toFixed(1)} GB), so use Wi-Fi.`, "On a phone a song takes a few minutes. Keep this page open.");
+  else if (need.main > 0) lines.push(`The first song needs a one-time download (about ${main.toFixed(1)} GB), so it takes a few extra minutes.`, "After that, songs start straight away.");
+  else if (PHONE && !activeJob) {
+    // Always worth saying on a phone, where every song is slow
+    firstRunEl.hidden = false;
+    lines.push("On a phone a song takes a few minutes. Keep this page open.");
+  }
   if (need.planner > 0) {
     lines.push(
       need.main > 0
@@ -350,7 +361,7 @@ function updateLengths() {
   const raw = instrumentalEl.checked ? 0 : singingSeconds(lyricsEl.value, Number.isFinite(bpm) ? bpm : undefined);
   // Whole seconds under a minute, steps of five above
   const need = raw <= 60 ? Math.ceil(raw) : Math.ceil(raw / 5) * 5;
-  const longest = LENGTHS[LENGTHS.length - 1]!;
+  const longest = PHONE ? PHONE_MAX_SECONDS : LENGTHS[LENGTHS.length - 1]!;
   // The slot that carries the floor: the longest standard length the words don't fit in
   let floorSlot = -1;
   if (need > LENGTHS[0]! && need < longest) {
@@ -361,12 +372,14 @@ function updateLengths() {
     const standard = LENGTHS[slot]!;
     const seconds = slot === floorSlot ? need : standard;
     const tooShort = seconds < Math.min(need, longest);
+    const tooLong = seconds > longest;
     input.value = String(seconds);
-    input.disabled = tooShort;
+    input.disabled = tooShort || tooLong;
+    input.closest("label")!.hidden = tooLong;
     input.nextElementSibling!.textContent = lengthName(seconds);
     if (tooShort) first = slot + 1;
   });
-  const pick = Math.max(wantedLength, first);
+  const pick = Math.min(Math.max(wantedLength, first), LENGTHS.filter((seconds) => seconds <= longest).length - 1);
   lengthInputs.forEach((input, slot) => (input.checked = slot === pick));
   if (need > longest) {
     lengthNote.textContent = `These words need more than ${lengthName(longest)}, so some lines may get skipped. Shorter lyrics work best.`;
@@ -430,7 +443,9 @@ styleEl.addEventListener("input", syncChips);
 $<HTMLButtonElement>("surprise").addEventListener("click", () => {
   track("example");
   const example = nextExample();
-  styleEl.value = example.style;
+  // A sound the person wrote themselves stays; one an example put there (or none) is replaced
+  const current = styleEl.value.trim();
+  if (current === "" || EXAMPLES.some((known) => known.style === current)) styleEl.value = example.style;
   lyricsEl.value = example.lyrics;
   autoInstrumental();
   syncChips();
@@ -441,27 +456,14 @@ $<HTMLButtonElement>("surprise").addEventListener("click", () => {
 let gpuSupported = false;
 async function checkGpu() {
   const ua = navigator.userAgent;
-  // iPads ask for the desktop site and say "Macintosh", but have a touch screen
-  const ipad = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
-  const mobile = /Mobi|Android|iPhone|iPad/i.test(ua) || ipad;
+  const mobile = PHONE;
   // Chrome, Edge and their relatives are where this is known to work well
   const chromium = /Chrome\/\d+/.test(ua);
   const browserAdvice = "Open this page in Chrome or Edge on a computer.";
-  // Phones and tablets may have the graphics side (Safari does now), but a
-  // browser tab there gets only a few GB of memory: the song AI needs more,
-  // and the tab would be closed after the big download. Stop before it starts.
-  if (mobile) {
-    showError(
-      "Phones and tablets can't run the music AI yet. Open this page on a computer in Chrome or Edge.",
-      `Phone or tablet: a browser tab there has too little memory for the music AI. ${ua}`,
-    );
-    track("gpu", { ok: false, reason: "Phone or tablet", renderer: rendererName() || undefined });
-    return;
-  }
   if (!(navigator as Navigator & { gpu?: GPU }).gpu) {
     showError(
       mobile
-        ? "Phones and tablets can't run the music AI yet. Open this page on a computer in Chrome or Edge."
+        ? "This phone's browser can't make songs yet. Update it, or open this page on a computer."
         : `This browser can't make songs yet. ${browserAdvice}`,
       `The browser has no graphics API for this (navigator.gpu is missing). ${ua}`,
     );
@@ -474,7 +476,9 @@ async function checkGpu() {
       const reasons = report.reasons.join(" ");
       const noGraphics = /No WebGPU adapter|requestAdapter failed|does not expose/i.test(reasons);
       // No adapter is a browser or settings problem, not an old graphics card.
-      const message = !noGraphics
+      const message = mobile
+        ? "This phone can't make songs here yet. Update its browser, or open this page on a computer."
+        : !noGraphics
         ? "This computer's graphics card is too old to make songs here. A computer with a newer graphics card will work."
         : chromium
           ? "Graphics acceleration is turned off in this browser, so it can't make songs. Turn on “Use graphics acceleration when available” in the browser's settings, restart the browser and come back. If it's already on, update the browser and your graphics driver."
@@ -497,10 +501,13 @@ async function checkGpu() {
       renderer: rendererName() || undefined,
       tier: memoryTier(),
       f16: report.optionalFeatures.includes("shader-f16"),
+      phone: PHONE || undefined,
+      maxBufferMb: PHONE ? Math.round((report.reportedLimits.maxBufferSize ?? 0) / 1e6) : undefined,
     });
+    reportLastCrash();
   } catch (error) {
     showError(
-      `This browser couldn't get ready to make songs. ${browserAdvice}`,
+      mobile ? "This phone's browser couldn't get ready to make songs. Update it, or open this page on a computer." : `This browser couldn't get ready to make songs. ${browserAdvice}`,
       `${error instanceof Error ? error.message : String(error)} ${ua}`,
     );
     track("gpu", { ok: false, reason: "Check failed", detail: String(error).slice(0, 200) });
@@ -521,8 +528,8 @@ async function updateStorage() {
     const ready = Object.values(setupDone).some(Boolean);
     storageSizeEl.textContent = `${formatGb(bytes)} saved`;
     storageTextEl.textContent = ready
-      ? "The music AI is saved on this computer, so songs start quickly. Delete it to free the space; it downloads again next time."
-      : "Part of the music AI is saved on this computer. The download carries on from there. Delete it to free the space.";
+      ? `The music AI is saved on this ${PHONE ? "phone" : "computer"}, so songs start quickly. Delete it to free the space; it downloads again next time.`
+      : `Part of the music AI is saved on this ${PHONE ? "phone" : "computer"}. The download carries on from there. Delete it to free the space.`;
   } catch {
     storageLineEl.hidden = true;
   }
@@ -591,7 +598,7 @@ function readSettings(): SongSettings {
     style: styleEl.value,
     lyrics: lyricsEl.value,
     instrumental: instrumentalEl.checked,
-    durationSeconds: chosenLength(),
+    durationSeconds: PHONE ? Math.min(chosenLength(), PHONE_MAX_SECONDS) : chosenLength(),
     language: languageEl.value || "en",
     bpm: Number.isFinite(bpm) ? Math.min(220, Math.max(40, bpm)) : undefined,
     keyscale: keyEl.value || undefined,
@@ -654,6 +661,8 @@ function runNext() {
     return;
   }
   activeJob = { ...next, started: performance.now() };
+  void keepAwake(true);
+  trail("starting");
   downloadedBytes = 0;
   savedBefore = 0;
   setupFinished = false;
@@ -731,6 +740,7 @@ function onWorkerMessage(message: FromWorker) {
         setupMB: Math.round(downloadedBytes / 1e6),
         mode: profile?.mode,
       });
+      localStorage.removeItem("songgen:crashes");
       localStorage.setItem(readyKey(job.settings.model), "1");
       if (job.settings.plan) localStorage.setItem(readyKey("planner"), "1");
       setupDone[job.settings.model] = true;
@@ -778,11 +788,89 @@ function failJob(message: string) {
 
 function finishAll() {
   activeJob = undefined;
+  void keepAwake(false);
+  endTrail();
   setBusy(false);
   void pumpWords();
   updateFirstRunNote();
   void updateStorage();
   scheduleRelease();
+}
+
+// ---------- phones ----------
+
+// A phone's browser tab gets little memory, so there the AI is never kept
+// loaded (see the "phone" memory tier) and the heavy extras are left out:
+// Strict, lighting up the words, the longest songs and the warm-up.
+
+// The screen going dark pauses the page and can lose the song being made
+let wakeLock: WakeLockSentinel | undefined;
+async function keepAwake(on: boolean) {
+  try {
+    if (on && !wakeLock && document.visibilityState === "visible") {
+      wakeLock = await navigator.wakeLock?.request("screen");
+      wakeLock?.addEventListener("release", () => (wakeLock = undefined));
+    } else if (!on && wakeLock) {
+      await wakeLock.release();
+      wakeLock = undefined;
+    }
+  } catch {
+    /* not allowed right now (low battery, background): carry on without */
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (activeJob) void keepAwake(true);
+});
+
+// A trail of where a song got to. A phone that runs out of memory closes the
+// page without a word, so the trail left behind is the only way to know.
+const TRAIL_KEY = "songgen:trail";
+let trailStage = "";
+function trail(stage: string) {
+  if (stage === trailStage) return;
+  trailStage = stage;
+  const crumb = { stage, at: Date.now(), tier: memoryTier(), mb: Math.round(downloadedBytes / 1e6), secs: activeJob?.settings.durationSeconds };
+  try {
+    localStorage.setItem(TRAIL_KEY, JSON.stringify(crumb));
+  } catch {
+    /* storage full or blocked */
+  }
+  if (PHONE) track("crumb", { stage, mb: crumb.mb, t: activeJob ? Math.round((performance.now() - activeJob.started) / 1000) : 0 });
+}
+function endTrail() {
+  trailStage = "";
+  localStorage.removeItem(TRAIL_KEY);
+}
+// Leaving on purpose is not a crash
+window.addEventListener("pagehide", () => {
+  if (!activeJob) return;
+  try {
+    const crumb = JSON.parse(localStorage.getItem(TRAIL_KEY) ?? "null") as Record<string, unknown> | null;
+    if (crumb) localStorage.setItem(TRAIL_KEY, JSON.stringify({ ...crumb, left: true }));
+  } catch {
+    /* nothing to mark */
+  }
+});
+/** On opening the page: was a song cut short by the page being closed under it? */
+function reportLastCrash() {
+  let crumb: { stage?: string; at?: number; tier?: string; mb?: number; secs?: number; left?: boolean } | null = null;
+  try {
+    crumb = JSON.parse(localStorage.getItem(TRAIL_KEY) ?? "null");
+  } catch {
+    /* unreadable: treat as none */
+  }
+  localStorage.removeItem(TRAIL_KEY);
+  if (!crumb || crumb.left || !crumb.stage || Date.now() - (crumb.at ?? 0) > 86_400_000) return;
+  const crashes = Number(localStorage.getItem("songgen:crashes") ?? "0") + 1;
+  localStorage.setItem("songgen:crashes", String(crashes));
+  track("crash", { stage: crumb.stage, tier: crumb.tier, mb: crumb.mb, seconds: crumb.secs, n: crashes, phone: PHONE });
+  if (!PHONE) return;
+  showError(
+    crashes >= 2
+      ? "This phone ran out of memory again while making the song. It may not have enough memory for this yet. It works on a computer."
+      : "Your phone ran out of memory while making the song. Close other apps and tabs, then try again. What was downloaded is kept.",
+    `Stopped at "${crumb.stage}" after ${crumb.mb ?? 0} MB downloaded.`,
+  );
 }
 
 // ---------- graphics memory ----------
@@ -860,7 +948,7 @@ document.addEventListener("visibilitychange", scheduleRelease);
 // graphics card so their song starts composing the moment they ask. Only when
 // the AI is already saved on this computer; it never triggers a download.
 function warmUp() {
-  if (warmed || activeJob || !gpuSupported) return;
+  if (warmed || activeJob || !gpuSupported || PHONE) return;
   const model = selectedModel();
   if (!setupDone[model]) return;
   warmed = true;
@@ -959,6 +1047,7 @@ function report(key: string, from: number, to: number, units: number, total: num
 }
 
 function renderProgress(stage: string, completed: number, total: number) {
+  trail(stage);
   const prefix = activeJob?.versionLabel ? `${activeJob.versionLabel}: ` : "";
   if (stage === "sampling" && total > 0) {
     samplingSteps = total;
@@ -1147,7 +1236,7 @@ async function songStereo(wav: Blob): Promise<[Float32Array, Float32Array]> {
 
 function queueWords(song: SavedSong) {
   // Songs followed before the voice was separated get followed again, properly
-  if (!wordsEnabled || song.wordsVersion === WORDS_VERSION || !sungLyrics(song) || wordsQueue.some((s) => s.id === song.id)) return;
+  if (PHONE || !wordsEnabled || song.wordsVersion === WORDS_VERSION || !sungLyrics(song) || wordsQueue.some((s) => s.id === song.id)) return;
   wordsQueue.push(song);
   void pumpWords();
 }
