@@ -1320,17 +1320,17 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   const refresh = () => {
     status.replaceChildren();
     if (song.heard) {
-      if (!el.classList.contains("is-timed")) status.textContent = "The words couldn't be followed in this one.";
+      if (!el.classList.contains("is-timed")) status.textContent = "We couldn't match the lyrics to this song.";
       return;
     }
     if (failed) {
-      status.textContent = "The words couldn't be followed in this one.";
+      status.textContent = "We couldn't match the lyrics to this song.";
       return;
     }
     const queued = wordsQueue.some((s) => s.id === song.id);
     if (wordsLoading && wordsLoading.total > 0 && wordsLoading.loaded < wordsLoading.total) {
-      status.textContent = `Getting ready to follow the words: ${Math.floor((wordsLoading.loaded / wordsLoading.total) * 100)}%`;
-    } else status.textContent = queued ? "Waiting to follow the words…" : "Following the words…";
+      status.textContent = `Getting ready to process lyrics: ${Math.floor((wordsLoading.loaded / wordsLoading.total) * 100)}%`;
+    } else status.textContent = queued ? "Waiting to process lyrics…" : "Processing lyrics…";
   };
 
   // Light the word being sung, dim the ones already sung, keep the line in view
