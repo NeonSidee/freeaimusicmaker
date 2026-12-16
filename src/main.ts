@@ -1205,7 +1205,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   let panelOpen = false;
   toggle.addEventListener("click", () => {
     panelOpen = !panelOpen;
-    el.classList.toggle("is-open", panelOpen);
+    el.closest(".song")?.classList.toggle("lyrics-open", panelOpen);
     toggle.setAttribute("aria-expanded", String(panelOpen));
     toggle.setAttribute("aria-label", panelOpen ? "Hide lyrics" : "Show lyrics");
     if (panelOpen) {
@@ -1218,7 +1218,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   const status = document.createElement("p");
   status.className = "words-status small";
   panelInner.append(sheet, status);
-  el.append(toggle, panel);
+  el.append(panel);
 
   // While the song plays, the line under the title becomes a strip of the
   // lyrics that slides along, the word being sung kept in the middle
@@ -1239,6 +1239,8 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   notes.setAttribute("aria-hidden", "true");
   notes.innerHTML = "<span>♪</span><span>♫</span><span>♪</span><span>♫</span><span>♪</span>";
   subline.append(meta, ticker, notes);
+  // The arrow sits at the right end of that line; opened, it moves to the middle
+  subline.after(toggle);
   let measuredWidth = -1;
   let lyricStretches: Voiced = [];
   let shownPos = NaN;
