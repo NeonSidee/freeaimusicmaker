@@ -1347,9 +1347,9 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     const k = current;
     const a = k >= 0 ? timed[k] : undefined;
     const b = timed[k + 1];
-    // Only while someone is singing: from two seconds before a line to a moment after it
+    // Only while someone is singing: from half a second before a line to a moment after it
     const started = !audio.paused || audio.currentTime > 0.05;
-    const singing = (a !== undefined && t < a.e + 1.2) || (b !== undefined && b.s - t < 2);
+    const singing = (a !== undefined && t < a.e + 1.2) || (b !== undefined && b.s - t < 0.5);
     const show = timed.length > 0 && started && singing;
     if (subline.classList.contains("lyrics-on") !== show) shownPos = NaN; // arrive in place
     subline.classList.toggle("lyrics-on", show);
@@ -1360,7 +1360,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
       shownPos = NaN;
     }
     // The line being sung, or the next one once it is a second away
-    const focus = b && b.s - t < 2 && (!a || a.lineTicks !== b.lineTicks) && (!a || t > a.e) ? b : (a ?? b);
+    const focus = b && b.s - t < 0.5 && (!a || a.lineTicks !== b.lineTicks) && (!a || t > a.e) ? b : (a ?? b);
     if (!focus) return;
     const target = targetFor(focus, width);
     // Ease towards it at a steady, gentle pace
