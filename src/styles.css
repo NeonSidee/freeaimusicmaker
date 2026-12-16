@@ -1794,8 +1794,10 @@ input[type="range"]::-moz-range-thumb {
   height: auto;
   cursor: text;
   border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent);
-  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  /* Clearly open to type in, even though the option around it is greyed out */
+  border: 1.5px solid color-mix(in srgb, var(--brand) 70%, transparent);
+  background: color-mix(in srgb, var(--brand) 10%, var(--field));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 12%, transparent);
   color: var(--ink);
 }
 .waitlist-btn {
@@ -2152,4 +2154,16 @@ input[type="range"]::-moz-range-thumb {
 @media (prefers-reduced-motion: reduce) {
   .break-notes { transition: opacity 200ms; transform: none !important; }
   .break-notes span { animation: none; }
+}
+
+.waitlist-row input::placeholder {
+  color: color-mix(in srgb, var(--ink) 55%, transparent);
+}
+.waitlist-row input:hover {
+  border-color: var(--brand);
+}
+.waitlist-row input:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 28%, transparent);
 }
