@@ -1073,6 +1073,9 @@ async function pumpWords() {
   }
 }
 
+// Songs made before a reload, or before the helper was ready, get their turn too
+if (wordsEnabled) window.setTimeout(() => void listSongs().then((songs) => songs.forEach(queueWords)), 4000);
+
 function enableWords() {
   wordsEnabled = true;
   localStorage.setItem(WORDS_KEY, "1");
