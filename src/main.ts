@@ -273,9 +273,10 @@ function updatePlanHint() {
   $("plan-chip").classList.toggle("is-off", instrumentalEl.checked);
   planEl.disabled = instrumentalEl.checked;
 }
-planEl.checked = localStorage.getItem("songgen:strict") === "1";
+// Off every time the page opens; it is a choice for this song, not remembered
+planEl.checked = false;
+localStorage.removeItem("songgen:strict");
 planEl.addEventListener("change", () => {
-  localStorage.setItem("songgen:strict", planEl.checked ? "1" : "0");
   track("plan", { on: planEl.checked });
   updateFirstRunNote();
 });
