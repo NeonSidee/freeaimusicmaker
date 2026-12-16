@@ -1738,8 +1738,7 @@ input[type="range"]::-moz-range-thumb {
   background: var(--brand);
 }
 .is-timed .word.missed {
-  opacity: 0.45;
-  text-decoration: line-through;
+  opacity: 0.4;
   cursor: default;
 }
 .words-status {
@@ -2010,8 +2009,7 @@ input[type="range"]::-moz-range-thumb {
   background: var(--brand);
 }
 .tword.missed {
-  opacity: 0.45;
-  text-decoration: line-through;
+  opacity: 0.4;
 }
 .tsep {
   display: inline-block;
