@@ -173,7 +173,8 @@ export const strings: string[] = [
   "Coreano",
   "Cinese (mandarino)",
   "Nessuna",
-  "Questo computer non ha una scheda grafica utilizzabile dal browser. Di solito significa che è un computer virtuale o remoto. Apri questa pagina su un computer con scheda grafica.",
+  "Il browser non sta usando la scheda grafica di questo computer. Attiva “Usa accelerazione grafica quando disponibile” nelle impostazioni del browser e riavvialo. Con un desktop remoto o un computer virtuale, apri questa pagina direttamente sul computer.",
+  "Su Linux questo browser tiene disattivata la funzione grafica necessaria per questa scheda grafica. Scrivi chrome://flags nella barra degli indirizzi, attiva “Unsafe WebGPU Support” e “Vulkan”, riavvia il browser e torna qui.",
 ];
 
 export const patterns: string[] = [

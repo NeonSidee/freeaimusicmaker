@@ -521,8 +521,13 @@ function isBotVisit(visit: Visit) {
     } catch {
       /* ignore */
     }
-    if (p.dc || p.soft) return true;
-    if (/SwiftShader|llvmpipe|Basic Render Driver|softpipe/i.test(String(p.renderer ?? ""))) return true;
+    const renderer = String(p.renderer ?? "");
+    if (p.dc) return true;
+    // Software graphics is how automated browsers look; Windows with no driver is more likely a real remote desktop
+    if (/SwiftShader|llvmpipe|softpipe/i.test(renderer)) return true;
+    // A browser lying about what it is: "Linux" with a Windows driver, an "iPhone" without Apple graphics
+    if (e.os === "Linux" && /Direct3D/i.test(renderer)) return true;
+    if (e.os === "iOS" && renderer && !/Apple/i.test(renderer)) return true;
     return e.type === "gpu" && p.ok === false && p.webgl === false && (e.os === "iOS" || e.os === "Linux");
   });
 }

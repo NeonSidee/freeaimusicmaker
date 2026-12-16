@@ -173,7 +173,8 @@ export const strings: string[] = [
   "Koreański",
   "Chiński (mandaryński)",
   "Brak",
-  "Ten komputer nie ma karty graficznej, z której może korzystać przeglądarka. Zwykle oznacza to komputer wirtualny lub zdalny. Otwórz tę stronę na komputerze z kartą graficzną.",
+  "Przeglądarka nie korzysta z karty graficznej tego komputera. Włącz „Używaj akceleracji grafiki, gdy jest dostępna” w ustawieniach przeglądarki i uruchom ją ponownie. Na pulpicie zdalnym lub komputerze wirtualnym otwórz tę stronę bezpośrednio na komputerze.",
+  "W Linuksie ta przeglądarka ma wyłączoną funkcję graficzną potrzebną dla tej karty graficznej. Wpisz chrome://flags w pasku adresu, włącz „Unsafe WebGPU Support” i „Vulkan”, uruchom przeglądarkę ponownie i wróć.",
 ];
 
 export const patterns: string[] = [

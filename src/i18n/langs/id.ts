@@ -173,7 +173,8 @@ export const strings: string[] = [
   "Korea",
   "Mandarin",
   "Tidak ada",
-  "Komputer ini tidak punya kartu grafis yang bisa dipakai browser. Biasanya ini berarti komputer virtual atau jarak jauh. Buka halaman ini di komputer yang punya kartu grafis.",
+  "Browser tidak memakai kartu grafis komputer ini. Aktifkan “Gunakan akselerasi grafis jika tersedia” di setelan browser, lalu mulai ulang browser. Jika ini desktop jarak jauh atau komputer virtual, buka halaman ini langsung di komputernya.",
+  "Di Linux, browser ini mematikan fitur grafis yang dibutuhkan untuk kartu grafis ini. Ketik chrome://flags di bilah alamat, aktifkan “Unsafe WebGPU Support” dan “Vulkan”, mulai ulang browser, lalu kembali ke sini.",
 ];
 
 export const patterns: string[] = [

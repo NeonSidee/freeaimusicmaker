@@ -173,7 +173,8 @@ export const strings: string[] = [
   "Koreaans",
   "Chinees (Mandarijn)",
   "Geen",
-  "Deze computer heeft geen grafische kaart die de browser kan gebruiken. Meestal is het een virtuele of externe computer. Open deze pagina op een computer met een grafische kaart.",
+  "De browser gebruikt de grafische kaart van deze computer niet. Zet ‘Grafische versnelling gebruiken indien beschikbaar’ aan in de browserinstellingen en start de browser opnieuw. Bij extern bureaublad of een virtuele computer open je deze pagina op de computer zelf.",
+  "Op Linux houdt deze browser de benodigde grafische functie uitgeschakeld voor deze grafische kaart. Typ chrome://flags in de adresbalk, zet ‘Unsafe WebGPU Support’ en ‘Vulkan’ aan, start de browser opnieuw en kom terug.",
 ];
 
 export const patterns: string[] = [

@@ -173,7 +173,8 @@ export const strings: string[] = [
   "Koreanisch",
   "Chinesisch (Mandarin)",
   "Keine",
-  "Dieser Computer hat keine Grafikkarte, die der Browser nutzen kann. Meist ist es ein virtueller oder entfernter Computer. Öffne diese Seite auf einem Computer mit Grafikkarte.",
+  "Der Browser nutzt die Grafikkarte dieses Computers nicht. Schalte in den Browser-Einstellungen „Grafikbeschleunigung verwenden, falls verfügbar“ ein und starte den Browser neu. Bei Remote-Desktop oder einem virtuellen Computer öffne die Seite direkt am Computer.",
+  "Unter Linux lässt dieser Browser die nötige Grafikfunktion für diese Grafikkarte ausgeschaltet. Gib chrome://flags in die Adressleiste ein, schalte „Unsafe WebGPU Support“ und „Vulkan“ ein, starte den Browser neu und komm zurück.",
 ];
 
 export const patterns: string[] = [

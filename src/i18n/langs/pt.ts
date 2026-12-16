@@ -173,7 +173,8 @@ export const strings: string[] = [
   "Coreano",
   "Chinês (mandarim)",
   "Nenhum",
-  "Este computador não tem uma placa de vídeo que o navegador possa usar. Isso geralmente significa que é um computador virtual ou remoto. Abra esta página em um computador com placa de vídeo.",
+  "O navegador não está usando a placa de vídeo deste computador. Ative “Usar aceleração gráfica quando disponível” nas configurações do navegador e reinicie-o. Em uma área de trabalho remota ou computador virtual, abra esta página no próprio computador.",
+  "No Linux, este navegador mantém desativado o recurso gráfico necessário para esta placa de vídeo. Digite chrome://flags na barra de endereço, ative “Unsafe WebGPU Support” e “Vulkan”, reinicie o navegador e volte.",
 ];
 
 export const patterns: string[] = [

@@ -173,7 +173,8 @@ export const strings: string[] = [
   "Coréen",
   "Chinois (mandarin)",
   "Aucune",
-  "Cet ordinateur n'a pas de carte graphique utilisable par le navigateur. C'est généralement un ordinateur virtuel ou distant. Ouvrez cette page sur un ordinateur doté d'une carte graphique.",
+  "Le navigateur n'utilise pas la carte graphique de cet ordinateur. Activez « Utiliser l'accélération graphique si disponible » dans les paramètres du navigateur, puis redémarrez-le. Sur un bureau à distance ou un ordinateur virtuel, ouvrez plutôt cette page directement sur l'ordinateur.",
+  "Sous Linux, ce navigateur laisse désactivée la fonction graphique nécessaire pour cette carte graphique. Tapez chrome://flags dans la barre d'adresse, activez « Unsafe WebGPU Support » et « Vulkan », redémarrez le navigateur et revenez.",
 ];
 
 export const patterns: string[] = [

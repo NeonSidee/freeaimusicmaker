@@ -517,8 +517,14 @@ async function checkGpu() {
       })();
       // A software stand-in for graphics (no real card): a virtual or remote computer, or a bot
       const softGpu = /SwiftShader|llvmpipe|Basic Render Driver|softpipe/i.test(rendererName() || "");
-      const message = softGpu && !mobile
-        ? "This computer has no graphics card the browser can use. That usually means it's a virtual or remote computer. Open this page on a computer with a graphics card."
+      // Software graphics on Windows with no driver at all: remote desktop or a virtual machine
+      const remote = /Basic Render Driver/i.test(rendererName() || "");
+      // Linux with a real card: the browser ships with this switched off for most cards
+      const linuxOff = !softGpu && noGraphics && chromium && webgl && /Linux/.test(ua) && !/Android/.test(ua) && /Direct3D/i.test(rendererName() || "") === false;
+      const message = linuxOff
+        ? "On Linux, this browser keeps the needed graphics feature switched off for this graphics card. Type chrome://flags in the address bar, turn on “Unsafe WebGPU Support” and “Vulkan”, restart the browser and come back."
+        : softGpu && !mobile
+        ? "The browser isn't using this computer's graphics card. Turn on “Use graphics acceleration when available” in the browser's settings and restart it. On a remote desktop or virtual computer, open this page on the computer itself instead."
         : mobile
         ? "This phone can't make songs here yet. Update its browser, or open this page on a computer."
         : !noGraphics
@@ -531,8 +537,12 @@ async function checkGpu() {
       showError(message, `${reasons} ${report.adapter?.label ?? ""} ${ua}`);
       track("gpu", {
         ok: false,
-        reason: softGpu
-          ? "No real graphics card (virtual computer or bot)"
+        reason: linuxOff
+          ? "Linux: browser has it switched off"
+          : remote
+          ? "Remote desktop or virtual machine"
+          : softGpu
+          ? "No real graphics card (acceleration off, or a bot)"
           : mobile
           ? noGraphics ? "Phone browser has no WebGPU" : "Phone graphics too weak"
           : noGraphics ? (chromium ? (webgl ? "Graphics card not supported by browser" : "Graphics acceleration off") : "No adapter") : "Card too old",

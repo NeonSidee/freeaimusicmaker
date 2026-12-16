@@ -173,7 +173,8 @@ export const strings: string[] = [
   "Korece",
   "Çince (Mandarin)",
   "Yok",
-  "Bu bilgisayarda tarayıcının kullanabileceği bir ekran kartı yok. Bu genellikle sanal veya uzak bir bilgisayar olduğu anlamına gelir. Bu sayfayı ekran kartı olan bir bilgisayarda açın.",
+  "Tarayıcı bu bilgisayarın ekran kartını kullanmıyor. Tarayıcı ayarlarında “Kullanılabilir olduğunda grafik hızlandırmayı kullan” seçeneğini açın ve tarayıcıyı yeniden başlatın. Uzak masaüstü veya sanal bilgisayardaysanız bu sayfayı doğrudan bilgisayarın kendisinde açın.",
+  "Linux'ta bu tarayıcı, bu ekran kartı için gereken grafik özelliğini kapalı tutuyor. Adres çubuğuna chrome://flags yazın, “Unsafe WebGPU Support” ve “Vulkan” seçeneklerini açın, tarayıcıyı yeniden başlatıp geri gelin.",
 ];
 
 export const patterns: string[] = [

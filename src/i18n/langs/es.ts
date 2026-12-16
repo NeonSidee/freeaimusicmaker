@@ -173,7 +173,8 @@ export const strings: string[] = [
   "Coreano",
   "Chino (mandarín)",
   "Ninguno",
-  "Este ordenador no tiene una tarjeta gráfica que el navegador pueda usar. Suele significar que es un ordenador virtual o remoto. Abre esta página en un ordenador con tarjeta gráfica.",
+  "El navegador no está usando la tarjeta gráfica de este ordenador. Activa «Usar aceleración gráfica cuando esté disponible» en la configuración del navegador y reinícialo. Si es un escritorio remoto o un ordenador virtual, abre esta página directamente en el ordenador.",
+  "En Linux, este navegador mantiene desactivada la función gráfica necesaria para esta tarjeta gráfica. Escribe chrome://flags en la barra de direcciones, activa «Unsafe WebGPU Support» y «Vulkan», reinicia el navegador y vuelve.",
 ];
 
 export const patterns: string[] = [

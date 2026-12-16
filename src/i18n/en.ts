@@ -175,7 +175,8 @@ export const EN: string[] = [
   "Korean",
   "Chinese (Mandarin)",
   "None",
-  "This computer has no graphics card the browser can use. That usually means it's a virtual or remote computer. Open this page on a computer with a graphics card.",
+  "The browser isn't using this computer's graphics card. Turn on “Use graphics acceleration when available” in the browser's settings and restart it. On a remote desktop or virtual computer, open this page on the computer itself instead.",
+  "On Linux, this browser keeps the needed graphics feature switched off for this graphics card. Type chrome://flags in the address bar, turn on “Unsafe WebGPU Support” and “Vulkan”, restart the browser and come back.",
 ];
 
 /** Text with numbers in it, matched in this order. */
