@@ -552,6 +552,7 @@ let setupFinished = false;
 let setupBytes = 0; // the size of everything this song's setup needs
 let setupOnlyPlanner = false; // only the lyrics helper is still to download
 let lastByteAt = 0;
+let reached99At = 0;
 let setupStartedAt = 0;
 let samplingSteps = 8;
 
@@ -636,6 +637,7 @@ function runNext() {
   setupBytes = parts.reduce((sum, part) => sum + PART_BYTES[part], 0) + (next.settings.plan ? PLANNER_EXTRA_BYTES : 0);
   setupOnlyPlanner = false;
   lastByteAt = performance.now();
+  reached99At = 0;
   void readSaved().then((found) => {
     Object.assign(saved, found);
     savedBefore = parts.reduce((sum, part) => sum + Math.min(PART_BYTES[part], found[part]), 0);
@@ -996,8 +998,12 @@ function renderDownload() {
   const approx = setupOnlyPlanner ? PART_BYTES.planner + PLANNER_EXTRA_BYTES : setupBytes;
   const before = setupOnlyPlanner ? Math.min(PART_BYTES.planner, saved.planner) : savedBefore;
   const have = Math.min(approx, before + downloadedBytes);
-  // Nearly everything is here and nothing has arrived for a while: it is done
-  if (have >= approx * 0.97 && performance.now() - lastByteAt > 3000) {
+  // The sizes are estimates, so the bar can sit at 99% while the last bytes
+  // arrive: 3 seconds after reaching 99% (or when nothing more comes), it's done
+  const now = performance.now();
+  if (have >= approx * 0.99 && !reached99At) reached99At = now;
+  if ((reached99At && now - reached99At > 3000) || (have >= approx * 0.97 && now - lastByteAt > 3000)) {
+    setupFinished = true;
     setupEl.hidden = true;
     return;
   }
