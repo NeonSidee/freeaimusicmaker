@@ -39,7 +39,9 @@ export const PLANNER_REPO = "ACE-Step/acestep-5Hz-lm-0.6B";
 export const PLANNER_REVISION = "148d8ea0225bdab342ee1ae3a354275ccd60ca80";
 /** Appears in the name of every saved file of the helper. */
 export const PLANNER_MARKER = "acestep-5Hz-lm-0.6B";
-export const PLANNER_APPROX_BYTES = 1.35e9;
+export const PLANNER_APPROX_BYTES = 1.33e9;
+/** Planned songs also read a part of the music model that plain songs leave alone. */
+export const PLANNER_EXTRA_BYTES = 0.2e9;
 
 export function formatGb(bytes: number): string {
   return `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1)} GB`;

@@ -6,7 +6,7 @@ import type { Mp3Reply, Mp3Request } from "./mp3.worker";
 import { CACHE_NAME } from "./cache";
 import { nextExample } from "./examples";
 import { languagesForScript, singingSeconds } from "./lyrics";
-import { MODELS, PLANNER_APPROX_BYTES, PLANNER_MARKER, SHARED_APPROX_BYTES, formatGb, type ModelId } from "./models";
+import { MODELS, PLANNER_APPROX_BYTES, PLANNER_EXTRA_BYTES, PLANNER_MARKER, SHARED_APPROX_BYTES, formatGb, type ModelId } from "./models";
 import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
 import { memoryTier, rememberTier, rendererName } from "./tier";
 import { track } from "./track";
@@ -142,7 +142,8 @@ const planWanted = () => planEl.checked && !instrumentalEl.checked && lyricsEl.v
 
 function setupNeeds(model: ModelId, plan: boolean) {
   const main = missing(model) + missing("shared");
-  const planner = plan ? missing("planner") : 0;
+  // The extra part of the music model travels with the helper
+  const planner = plan && missing("planner") > 0 ? missing("planner") + PLANNER_EXTRA_BYTES : 0;
   return { main, planner, total: main + planner };
 }
 
@@ -176,12 +177,12 @@ modelOptions.addEventListener("change", updateFirstRunNote);
 // ---------- "Stick to my lyrics" ----------
 
 function updatePlanHint() {
-  const extra = missing("planner");
+  const extra = setupNeeds(selectedModel(), true).planner;
   planHintEl.textContent =
     "A helper reads your words first and plans where each line goes, so fewer get skipped. " +
     (extra > 0
-      ? `It is a one-time extra download (about ${formatGb(extra)}), and each song takes a little longer.`
-      : "Each song takes a little longer.");
+      ? `It is a one-time extra download (about ${formatGb(extra)}), and songs take a few times longer to make.`
+      : "Songs take a few times longer to make.");
 }
 planEl.checked = localStorage.getItem("songgen:plan") === "1";
 planEl.addEventListener("change", () => {
@@ -534,7 +535,7 @@ function runNext() {
   samplingSteps = next.settings.fast ? 4 : 8;
   // Count what is already saved of this song's pieces, so the bar resumes
   const parts: Part[] = [next.settings.model, "shared", ...(next.settings.plan ? (["planner"] as const) : [])];
-  setupBytes = parts.reduce((sum, part) => sum + PART_BYTES[part], 0);
+  setupBytes = parts.reduce((sum, part) => sum + PART_BYTES[part], 0) + (next.settings.plan ? PLANNER_EXTRA_BYTES : 0);
   setupOnlyPlanner = false;
   lastByteAt = performance.now();
   void readSaved().then((found) => {
@@ -769,16 +770,16 @@ const STAGES: Stages = {
 // With "Stick to my lyrics" on, planning comes first and takes most of the time
 const PLAN_STAGES: Stages = {
   starting: { label: "Getting ready", from: 0, to: 0.02 },
-  "lm.load": { label: "Getting the lyrics helper ready", from: 0.02, to: 0.08 },
-  "lm.cot": { label: "Reading your lyrics", from: 0.08, to: 0.16 },
-  "lm.codes": { label: "Planning where each line goes", from: 0.16, to: 0.6 },
-  conditioning: { label: "Reading your lyrics and sound", from: 0.6, to: 0.68 },
-  sampling: { label: "Composing", from: 0.68, to: 0.84 },
-  vae: { label: "Rendering the audio", from: 0.84, to: 1 },
+  "lm.load": { label: "Getting the lyrics helper ready", from: 0.02, to: 0.06 },
+  "lm.cot": { label: "Reading your lyrics", from: 0.06, to: 0.24 },
+  "lm.codes": { label: "Planning where each line goes", from: 0.24, to: 0.76 },
+  conditioning: { label: "Reading your lyrics and sound", from: 0.76, to: 0.81 },
+  sampling: { label: "Composing", from: 0.81, to: 0.93 },
+  vae: { label: "Rendering the audio", from: 0.93, to: 1 },
 };
 const stages = (): Stages => (activeJob?.settings.plan ? PLAN_STAGES : STAGES);
 // The helper's first pass has no set length; it usually ends within this many words
-const READING_UNITS = 160;
+const READING_UNITS = 150;
 
 const meter = {
   shown: 0, // what the bar shows (never goes backwards)
@@ -892,7 +893,7 @@ function renderDownload() {
     return;
   }
   // What is left to fetch: the lyrics helper alone, or the whole first-time setup
-  const approx = setupOnlyPlanner ? PART_BYTES.planner : setupBytes;
+  const approx = setupOnlyPlanner ? PART_BYTES.planner + PLANNER_EXTRA_BYTES : setupBytes;
   const before = setupOnlyPlanner ? Math.min(PART_BYTES.planner, saved.planner) : savedBefore;
   const have = Math.min(approx, before + downloadedBytes);
   // Nearly everything is here and nothing has arrived for a while: it is done
