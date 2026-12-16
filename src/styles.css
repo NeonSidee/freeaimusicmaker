@@ -703,7 +703,7 @@ details > summary::-webkit-details-marker {
   border-color: var(--brand);
   box-shadow: 0 0 0 3px var(--brand-soft);
 }
-.model-option input {
+.model-option > input[type="radio"] {
   appearance: none;
   grid-row: span 2;
   width: 18px;
@@ -714,7 +714,7 @@ details > summary::-webkit-details-marker {
   background: var(--field);
   cursor: pointer;
 }
-.model-option input:checked {
+.model-option > input[type="radio"]:checked {
   border: 5px solid var(--brand);
 }
 .model-option strong {
@@ -1758,7 +1758,7 @@ input[type="range"]::-moz-range-thumb {
   cursor: default;
   border-style: dashed;
 }
-.model-option.is-soon input {
+.model-option.is-soon > input[type="radio"] {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -1778,20 +1778,23 @@ input[type="range"]::-moz-range-thumb {
 }
 .waitlist {
   grid-column: 2;
-  margin-top: 8px;
+  margin-top: 10px;
+  cursor: auto;
 }
 .waitlist-row {
   display: flex;
   gap: 8px;
-  max-width: 420px;
+  max-width: 460px;
 }
 .waitlist-row input {
   flex: 1;
   min-width: 0;
   font: inherit;
-  font-size: 14px;
-  padding: 8px 12px;
-  border-radius: 8px;
+  font-size: 15px;
+  padding: 10px 14px;
+  height: auto;
+  cursor: text;
+  border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent);
   background: color-mix(in srgb, var(--ink) 4%, transparent);
   color: var(--ink);

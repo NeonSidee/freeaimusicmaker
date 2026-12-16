@@ -247,9 +247,15 @@ async function checkSetup() {
 function updateFirstRunNote() {
   const need = setupNeeds(selectedModel(), planWanted());
   firstRunEl.hidden = need.total === 0 || Boolean(activeJob);
-  const first = `The first song needs a one-time download (about ${formatGb(need.main)}), so it takes a few extra minutes.`;
-  const strict = `You turned on "${PLAN_NAME}", so we take extra care to sing every line. It needs a one-time download (about ${formatGb(need.planner)}), and songs take a few times longer to make.`;
-  firstRunEl.textContent = [need.main > 0 ? first : "", need.planner > 0 ? strict : ""].filter(Boolean).join(" ");
+  let text = "";
+  if (need.main > 0 && need.planner > 0) {
+    text = `The first song needs a one-time download (about ${formatGb(need.main)}), so it takes a few extra minutes. "${PLAN_NAME}" is on, which adds about ${formatGb(need.planner)} more (${formatGb(need.total)} in total), and songs with it take a few times longer to make. After that, songs start straight away.`;
+  } else if (need.main > 0) {
+    text = `The first song needs a one-time download (about ${formatGb(need.main)}), so it takes a few extra minutes. After that, songs start straight away.`;
+  } else if (need.planner > 0) {
+    text = `"${PLAN_NAME}" needs an additional one-time download (about ${formatGb(need.planner)}), and songs with it take a few times longer to make.`;
+  }
+  firstRunEl.textContent = text;
 }
 modelOptions.addEventListener("change", updateFirstRunNote);
 
@@ -260,9 +266,9 @@ function updatePlanHint() {
   $("plan-chip").classList.toggle("is-off", instrumentalEl.checked);
   planEl.disabled = instrumentalEl.checked;
 }
-planEl.checked = localStorage.getItem("songgen:plan") === "1";
+planEl.checked = localStorage.getItem("songgen:strict") === "1";
 planEl.addEventListener("change", () => {
-  localStorage.setItem("songgen:plan", planEl.checked ? "1" : "0");
+  localStorage.setItem("songgen:strict", planEl.checked ? "1" : "0");
   track("plan", { on: planEl.checked });
   updateFirstRunNote();
 });
