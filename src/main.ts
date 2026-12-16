@@ -1395,11 +1395,12 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
       parts && parts.length > 0
         ? parts.some(([s, e]) => t >= s - 0.5 && t <= e + 0.6)
         : (a !== undefined && t < a.e + 1.2) || (b !== undefined && b.s - t < 0.5);
-    // With the full lyrics open below, the line under the title stays the description
+    // With the full lyrics open below, the line under the title shows the notes instead
     const show = timed.length > 0 && started && singing && !panelOpen;
     if (subline.classList.contains("lyrics-on") !== show) shownPos = NaN; // arrive in place
     subline.classList.toggle("lyrics-on", show);
-    subline.classList.toggle("break-on", timed.length > 0 && started && !singing && !panelOpen);
+    // Playing with no line to show (a break, or the full lyrics open below): the notes hop
+    subline.classList.toggle("break-on", timed.length > 0 && started && (!singing || panelOpen));
     if (!show) return;
     const width = ticker.clientWidth;
     if (width !== measuredWidth) {
