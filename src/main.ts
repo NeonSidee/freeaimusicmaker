@@ -122,7 +122,7 @@ function waitlistForm(): HTMLElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "waitlist-btn";
-  button.textContent = "Tell me";
+  button.textContent = "Notify me";
   const note = document.createElement("p");
   note.className = "waitlist-note";
   note.textContent = "Only used to tell you about this.";
@@ -148,7 +148,7 @@ function waitlistForm(): HTMLElement {
     } catch (error) {
       note.textContent = error instanceof Error && error.message !== "failed" ? error.message : "That didn't go through. Try again in a moment.";
       button.disabled = false;
-      button.textContent = "Tell me";
+      button.textContent = "Notify me";
     }
   };
   button.addEventListener("click", () => void send());
