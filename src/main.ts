@@ -1219,7 +1219,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   let shownPos = NaN;
   let lastFrame = 0;
 
-  let timed: { span: HTMLSpanElement; tick: HTMLSpanElement; line: HTMLElement; lineTicks: HTMLSpanElement[]; s: number; e: number }[] = [];
+  let timed: { span: HTMLSpanElement; tick: HTMLSpanElement; line: HTMLElement; lineTicks: HTMLSpanElement[]; s: number; e: number; heard: boolean }[] = [];
   let current = -1;
   let currentLine: HTMLElement | undefined;
 
@@ -1259,10 +1259,17 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
         tick.style.setProperty("--d", `${Math.min(i, 10) * 40}ms`);
         track.append(tick);
         lineTicks.push(tick);
-        // Only words actually heard light up; the rest stay grey
-        if (word.heard && word.s !== undefined && word.e !== undefined) {
+        // Every word with a time keeps the lyrics moving; only words actually
+        // heard light up, the ones we couldn't hear stay grey
+        if (word.s !== undefined && word.e !== undefined) {
           const s = word.s;
-          timed.push({ span, tick, line: p, lineTicks, s, e: word.e });
+          const heard = word.heard === true;
+          timed.push({ span, tick, line: p, lineTicks, s, e: word.e, heard });
+          if (!heard) {
+            span.classList.add("missed");
+            tick.classList.add("missed");
+            span.title = "We couldn't hear this word in the song";
+          }
           span.addEventListener("click", () => {
             audio.currentTime = s;
             paint();
@@ -1314,8 +1321,9 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     if (found !== current) {
       const from = Math.min(found, current), to = Math.max(found, current);
       for (let i = Math.max(0, from); i <= to; i++) {
-        timed[i]!.span.classList.toggle("done", i < found);
-        timed[i]!.tick.classList.toggle("done", i < found);
+        const lit = i < found && timed[i]!.heard;
+        timed[i]!.span.classList.toggle("done", lit);
+        timed[i]!.tick.classList.toggle("done", lit);
       }
       if (current >= 0) {
         timed[current]!.span.classList.remove("now");
@@ -1326,8 +1334,8 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     const word = timed[current];
     const singing = word !== undefined && t < word.e + 0.35;
     if (word) {
-      word.span.classList.toggle("now", singing);
-      word.tick.classList.toggle("now", singing);
+      word.span.classList.toggle("now", singing && word.heard);
+      word.tick.classList.toggle("now", singing && word.heard);
     }
     slide(t);
     const line = word?.line;
