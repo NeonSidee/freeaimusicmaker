@@ -248,7 +248,7 @@ function updateFirstRunNote() {
   // Rounded first, so the parts add up to the total shown
   const gb = (bytes: number) => Math.round(bytes / 1e8) / 10;
   // The words that light up as they're sung come with the first download
-  const words = localStorage.getItem("songgen:wordsReady") === "1" ? 0 : 0.76e9;
+  const words = localStorage.getItem("songgen:wordsReady") === "1" ? 0 : 0.94e9;
   const main = gb(need.main + (need.main > 0 ? words : 0)), extra = gb(need.planner);
   const lines: string[] = [];
   if (need.main > 0) lines.push(`The first song needs a one-time download (about ${main.toFixed(1)} GB), so it takes a few extra minutes.`, "After that, songs start straight away.");
