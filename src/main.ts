@@ -1208,10 +1208,11 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   track.className = "ticker-track";
   ticker.append(track);
   meta.after(ticker);
-  let centers: number[] = [];
   let measuredWidth = -1;
+  let shownPos = NaN;
+  let lastFrame = 0;
 
-  let timed: { span: HTMLSpanElement; tick: HTMLSpanElement; line: HTMLElement; s: number; e: number }[] = [];
+  let timed: { span: HTMLSpanElement; tick: HTMLSpanElement; line: HTMLElement; lineTicks: HTMLSpanElement[]; s: number; e: number }[] = [];
   let current = -1;
   let currentLine: HTMLElement | undefined;
 
@@ -1234,6 +1235,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
       }
       const p = document.createElement("p");
       p.className = "words-line";
+      const lineTicks: HTMLSpanElement[] = [];
       if (track.childElementCount > 0) {
         const sep = document.createElement("span");
         sep.className = "tsep";
@@ -1248,9 +1250,10 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
         tick.className = "tword";
         tick.textContent = word.text;
         track.append(tick);
+        lineTicks.push(tick);
         if (word.s !== undefined && word.e !== undefined) {
           const s = word.s;
-          timed.push({ span, tick, line: p, s, e: word.e });
+          timed.push({ span, tick, line: p, lineTicks, s, e: word.e });
           span.addEventListener("click", () => {
             audio.currentTime = s;
             paint();
@@ -1326,6 +1329,16 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
       if (line && !panel.hidden) sheet.scrollTo({ top: line.offsetTop - sheet.clientHeight / 2 + line.offsetHeight / 2, behavior: "smooth" });
     }
   };
+  // Where the strip should sit for a word: its whole line in the middle, so
+  // the strip stays still while the line is sung. A line wider than the strip
+  // follows the word, but only as far as it has to.
+  const targetFor = (w: (typeof timed)[number], width: number) => {
+    const first = w.lineTicks[0]!, last = w.lineTicks[w.lineTicks.length - 1]!;
+    const start = first.offsetLeft, end = last.offsetLeft + last.offsetWidth;
+    if (end - start <= width * 0.86) return (start + end) / 2;
+    const word = w.tick.offsetLeft + w.tick.offsetWidth / 2;
+    return Math.min(end - width * 0.43, Math.max(start + width * 0.43, word));
+  };
   const slide = (t: number) => {
     const k = current;
     const a = k >= 0 ? timed[k] : undefined;
@@ -1334,25 +1347,25 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     const started = !audio.paused || audio.currentTime > 0.05;
     const singing = (a !== undefined && t < a.e + 1.2) || (b !== undefined && b.s - t < 1);
     const show = timed.length > 0 && started && singing;
+    if (ticker.hidden !== !show) shownPos = NaN; // appear in place, don't fly in
     ticker.hidden = !show;
     meta.hidden = show;
     if (!show) return;
     const width = ticker.clientWidth;
     if (width !== measuredWidth) {
       measuredWidth = width;
-      centers = timed.map((w) => w.tick.offsetLeft + w.tick.offsetWidth / 2);
+      shownPos = NaN;
     }
-    // Glide from word to word in step with the singing; after a pause, the
-    // next line slides in during its last second
-    let pos = centers[0] ?? 0;
-    if (a) {
-      pos = centers[k]!;
-      if (b && b.s > a.s) {
-        const from = b.s - a.e > 1 ? b.s - 1 : a.s;
-        pos += (centers[k + 1]! - centers[k]!) * Math.min(1, Math.max(0, (t - from) / (b.s - from)));
-      }
-    }
-    track.style.transform = `translateX(${Math.round((width / 2 - pos) * 10) / 10}px)`;
+    // The line being sung, or the next one once it is a second away
+    const focus = b && b.s - t < 1 && (!a || a.lineTicks !== b.lineTicks) && (!a || t > a.e) ? b : (a ?? b);
+    if (!focus) return;
+    const target = targetFor(focus, width);
+    // Ease towards it at a steady, gentle pace
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
+    shownPos = Number.isNaN(shownPos) || audio.paused ? target : shownPos + (target - shownPos) * (1 - Math.exp(-dt / 0.22));
+    track.style.transform = `translateX(${Math.round((width / 2 - shownPos) * 10) / 10}px)`;
   };
   let frame = 0;
   const loop = () => {
