@@ -1261,7 +1261,8 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
         tick.style.setProperty("--d", `${Math.min(i, 10) * 40}ms`);
         track.append(tick);
         lineTicks.push(tick);
-        if (word.s !== undefined && word.e !== undefined) {
+        // Only words actually heard light up; the rest stay grey
+        if (word.heard && word.s !== undefined && word.e !== undefined) {
           const s = word.s;
           timed.push({ span, tick, line: p, lineTicks, s, e: word.e });
           span.addEventListener("click", () => {
@@ -1271,7 +1272,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
         } else if (anyTimed) {
           tick.classList.add("missed");
           span.classList.add("missed");
-          span.title = "Not heard in the song";
+          span.title = "We couldn't hear this word in the song";
         }
         p.append(span);
         if (i < line.words.length - 1) p.append(" ");

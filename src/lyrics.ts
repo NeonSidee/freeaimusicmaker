@@ -112,6 +112,8 @@ export interface TimedWord {
   readonly text: string;
   s?: number;
   e?: number;
+  /** Actually heard in the song; otherwise its time is only a guess */
+  heard?: boolean;
 }
 
 export interface TimedLine {
@@ -185,6 +187,7 @@ export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeco
     const longest = Math.min(1.6, 0.3 + 0.09 * flat[i]!.key.length);
     flat[i]!.word.s = Math.max(s, e - longest);
     flat[i]!.word.e = Math.max(e, flat[i]!.word.s! + 0.12);
+    flat[i]!.word.heard = true;
   }
 
   const STEP = 0.4; // a usual sung word, for words next to an anchor
