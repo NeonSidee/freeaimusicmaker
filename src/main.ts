@@ -817,6 +817,15 @@ function finishAll() {
   void keepAwake(false);
   endTrail();
   setBusy(false);
+  if (PHONE) {
+    // A phone closes the whole engine after every song: nothing left running, nothing left in memory
+    window.setTimeout(() => {
+      if (activeJob) return;
+      worker?.terminate();
+      worker = undefined;
+      warmed = false;
+    }, 1500);
+  }
   void pumpWords();
   updateFirstRunNote();
   void updateStorage();
@@ -994,6 +1003,7 @@ const RELEASE_IDLE_MS = 10 * 60_000;
 const RELEASE_HIDDEN_MS = 2 * 60_000;
 let releaseTimer = 0;
 let warmed = false;
+const lightDevice = () => PHONE || memoryTier() === "low" || memoryTier() === "mid";
 function scheduleRelease() {
   window.clearTimeout(releaseTimer);
   if (!worker || activeJob) return;
@@ -1003,7 +1013,8 @@ function scheduleRelease() {
       worker?.postMessage({ type: "release" } satisfies ToWorker);
       warmed = false; // the next visit to the form warms it again
     },
-    document.hidden ? RELEASE_HIDDEN_MS : RELEASE_IDLE_MS,
+    // Devices whose graphics memory is the computer's own memory (laptops, Macs) give it back quickly
+    lightDevice() ? (document.hidden ? 10_000 : 60_000) : document.hidden ? RELEASE_HIDDEN_MS : RELEASE_IDLE_MS,
   );
 }
 document.addEventListener("visibilitychange", scheduleRelease);
@@ -1305,6 +1316,17 @@ function queueWords(song: SavedSong) {
   void pumpWords();
 }
 
+// The follower holds about a gigabyte while loaded, so it is closed once it has nothing left to do
+let wordsCloseTimer = 0;
+function closeWordsWhenIdle() {
+  window.clearTimeout(wordsCloseTimer);
+  wordsCloseTimer = window.setTimeout(() => {
+    if (wordsBusy || wordsQueue.length) return;
+    wordsWorker?.terminate();
+    wordsWorker = undefined;
+  }, lightDevice() ? 5_000 : 60_000);
+}
+
 /** Listens to one song at a time, and never while a song is being made. */
 async function pumpWords() {
   if (wordsBusy || activeJob || !wordsEnabled || labQuiet) return;
@@ -1333,6 +1355,7 @@ async function pumpWords() {
     wordsBusy = false;
     void updateStorage();
     void pumpWords();
+    closeWordsWhenIdle();
   }
 }
 
