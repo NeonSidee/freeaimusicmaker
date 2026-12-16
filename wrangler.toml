@@ -1,0 +1,11 @@
+# Cloudflare Pages settings (read on every Git build).
+name = "freeaimusicmaker-site"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Site statistics and the admin passkey live here.
+[[d1_databases]]
+binding = "DB"
+database_name = "freeaimusicmaker-stats"
+database_id = "c2694dda-fcae-4dca-9dde-5130089a9226"

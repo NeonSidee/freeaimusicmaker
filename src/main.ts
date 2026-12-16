@@ -7,7 +7,8 @@ import { CACHE_NAME } from "./cache";
 import { nextExample } from "./examples";
 import { MODELS, formatGb, type ModelId } from "./models";
 import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
-import { memoryTier, rememberTier } from "./tier";
+import { memoryTier, rememberTier, rendererName } from "./tier";
+import { track } from "./track";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -181,6 +182,7 @@ for (const chip of chips) {
 styleEl.addEventListener("input", syncChips);
 
 $<HTMLButtonElement>("surprise").addEventListener("click", () => {
+  track("example");
   const example = nextExample();
   styleEl.value = example.style;
   lyricsEl.value = example.lyrics;
@@ -204,6 +206,7 @@ async function checkGpu() {
         : `This browser can't make songs yet. ${browserAdvice}`,
       `The browser has no graphics API for this (navigator.gpu is missing). ${ua}`,
     );
+    track("gpu", { ok: false, reason: mobile ? "Phone or tablet" : "No WebGPU in browser", renderer: rendererName() || undefined });
     return;
   }
   try {
@@ -218,14 +221,30 @@ async function checkGpu() {
           ? "Graphics acceleration is turned off in this browser, so it can't make songs. Turn on “Use graphics acceleration when available” in the browser's settings, restart the browser and come back. If it's already on, update the browser and your graphics driver."
           : `This browser can't make songs on this computer yet. ${browserAdvice}`;
       showError(message, `${reasons} ${report.adapter?.label ?? ""} ${ua}`);
+      track("gpu", {
+        ok: false,
+        reason: noGraphics ? (chromium ? "No adapter (acceleration off?)" : "No adapter") : "Card too old",
+        detail: reasons.slice(0, 200),
+        vendor: report.adapter?.vendor || undefined,
+        renderer: rendererName() || undefined,
+      });
       return;
     }
     gpuSupported = true;
+    track("gpu", {
+      ok: true,
+      vendor: report.adapter?.vendor || undefined,
+      arch: report.adapter?.architecture || undefined,
+      renderer: rendererName() || undefined,
+      tier: memoryTier(),
+      f16: report.optionalFeatures.includes("shader-f16"),
+    });
   } catch (error) {
     showError(
       `This browser couldn't get ready to make songs. ${browserAdvice}`,
       `${error instanceof Error ? error.message : String(error)} ${ua}`,
     );
+    track("gpu", { ok: false, reason: "Check failed", detail: String(error).slice(0, 200) });
   }
 }
 
@@ -281,6 +300,7 @@ clearBtn.addEventListener("click", () => {
   if (activeJob || deleting) return;
   deleting = true;
   clearBtn.disabled = true;
+  track("delete_cache");
   storageSizeEl.textContent = "Deleting…";
   for (const model of Object.keys(MODELS)) localStorage.removeItem(readyKey(model as ModelId));
   send({ type: "clearCache" });
@@ -301,6 +321,7 @@ let timer: number | undefined;
 let downloadedBytes = 0;
 let savedBefore = 0;
 let setupFinished = false;
+let setupStartedAt = 0;
 let samplingSteps = 8;
 
 function readSettings(): SongSettings {
@@ -335,7 +356,23 @@ form.addEventListener("submit", (event) => {
   startJobs(jobs);
 });
 
-function startJobs(jobs: Omit<Job, "started">[]) {
+function startJobs(jobs: Omit<Job, "started">[], source = "form") {
+  const first = jobs[0];
+  if (first) {
+    const st = first.settings;
+    track("make", {
+      source,
+      seconds: st.durationSeconds,
+      model: st.model,
+      fast: st.fast,
+      instrumental: st.instrumental || st.lyrics.trim() === "",
+      language: st.language,
+      lines: st.lyrics.split("\n").filter((line) => line.trim() && !/^\[.*\]$/.test(line.trim())).length,
+      style: st.style.trim().slice(0, 120),
+      versions: jobs.length,
+      blocked: !gpuSupported,
+    });
+  }
   if (!gpuSupported) {
     showError("This browser or computer can't make songs. See the note at the top of the page.");
     return;
@@ -403,12 +440,25 @@ function onWorkerMessage(message: FromWorker) {
       console.debug("[timing]", JSON.stringify(message.profile));
       break;
     case "download":
+      if (downloadedBytes < 5e6 && message.loadedBytes >= 5e6) {
+        setupStartedAt = performance.now();
+        track("setup_start", { model: activeJob.settings.model, savedMB: Math.round(savedBefore / 1e6) });
+      }
       downloadedBytes = message.loadedBytes;
       renderDownload();
       renderSpeed();
       break;
     case "done": {
       const job = activeJob;
+      const profile = (window as unknown as { __profile?: { mode?: string; totalMs?: number } }).__profile;
+      track("done", {
+        seconds: job.settings.durationSeconds,
+        model: job.settings.model,
+        ms: Math.round(performance.now() - job.started),
+        firstRun: downloadedBytes > 5e6,
+        setupMB: Math.round(downloadedBytes / 1e6),
+        mode: profile?.mode,
+      });
       localStorage.setItem(readyKey(job.settings.model), "1");
       setupDone[job.settings.model] = true;
       const song: SavedSong = {
@@ -430,10 +480,17 @@ function onWorkerMessage(message: FromWorker) {
       break;
     }
     case "cancelled":
+      track("cancel", { seconds: activeJob.settings.durationSeconds, ms: Math.round(performance.now() - activeJob.started) });
       queue = [];
       finishAll();
       break;
     case "error":
+      track("fail", {
+        seconds: activeJob.settings.durationSeconds,
+        model: activeJob.settings.model,
+        message: message.message.slice(0, 200),
+        ms: Math.round(performance.now() - activeJob.started),
+      });
       failJob(message.message);
       break;
   }
@@ -630,6 +687,15 @@ function renderProgress(stage: string, completed: number, total: number) {
     return;
   }
   if (stage === "downloads.done") {
+    if (!setupFinished && downloadedBytes > 5e6 && activeJob) {
+      const sec = (performance.now() - setupStartedAt) / 1000;
+      track("setup_done", {
+        model: activeJob.settings.model,
+        mb: Math.round(downloadedBytes / 1e6),
+        sec: Math.round(sec),
+        mbps: Math.round((downloadedBytes / 1e6 / Math.max(1, sec)) * 10) / 10,
+      });
+    }
     setupFinished = true;
     setupEl.hidden = true;
     return;
@@ -789,15 +855,21 @@ function buildSong(song: SavedSong): SongNode {
     if (mp3Button.disabled) return;
     mp3Button.disabled = true;
     makeMp3(song)
-      .then((mp3) => saveFile(mp3, `${name}.mp3`))
+      .then((mp3) => {
+        saveFile(mp3, `${name}.mp3`);
+        track("download", { format: "mp3", seconds: song.durationSeconds });
+      })
       .catch(() => showError("The MP3 couldn't be made. The WAV download still works."))
       .finally(() => {
         mp3Button.disabled = false;
       });
   });
-  const wavButton = iconButton(fileIcon("WAV"), "", "Download WAV (best quality)", () => saveFile(song.wav, `${name}.wav`));
+  const wavButton = iconButton(fileIcon("WAV"), "", "Download WAV (best quality)", () => {
+    saveFile(song.wav, `${name}.wav`);
+    track("download", { format: "wav", seconds: song.durationSeconds });
+  });
   const againButton = iconButton(AGAIN_ICON, "", "Make another version", () =>
-    startJobs([{ id: crypto.randomUUID(), settings: song.settings, seed: randomSeed(), versionLabel: "" }]),
+    startJobs([{ id: crypto.randomUUID(), settings: song.settings, seed: randomSeed(), versionLabel: "" }], "again"),
   );
   const deleteButton = iconButton(TRASH_ICON, "", "Delete", () => void deleteSong(song.id).then(() => renderSongs()));
   deleteButton.classList.add("delete");
@@ -838,6 +910,7 @@ const MORE_SONGS = 5;
 let visibleSongs = FIRST_SONGS;
 const showMoreBtn = $<HTMLButtonElement>("show-more");
 showMoreBtn.addEventListener("click", () => {
+  track("show_more");
   visibleSongs += MORE_SONGS;
   void renderSongs();
 });
@@ -924,6 +997,10 @@ function createPlayer(src: string, duration: number, title: string): { wrap: HTM
       if (playing && playing.audio !== audio) playing.audio.pause();
       playing = { audio, button };
       void audio.play();
+      if (!audio.dataset.tracked) {
+        audio.dataset.tracked = "1";
+        track("play", { seconds: Math.round(duration) });
+      }
     } else {
       audio.pause();
     }
@@ -1078,6 +1155,7 @@ applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light")
 themeBtn.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   applyTheme(next);
+  track("theme", { to: next });
   try {
     localStorage.setItem("theme", next);
   } catch {
@@ -1085,6 +1163,13 @@ themeBtn.addEventListener("click", () => {
   }
 });
 
+track("view", {
+  path: location.pathname,
+  lang: navigator.language,
+  w: screen.width,
+  theme: document.documentElement.dataset.theme ?? "light",
+  brave: Boolean((navigator as Navigator & { brave?: unknown }).brave),
+});
 void checkGpu();
 
 // Start the engine's worker early (it does nothing until asked). The page then

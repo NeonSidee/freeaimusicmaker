@@ -68,7 +68,7 @@ const CAP_KEY = "songgen:tier";
 const CAP_DAYS = 7;
 const ORDER: MemoryTier[] = ["low", "mid", "high", "max"];
 
-function rendererName(): string {
+export function rendererName(): string {
   try {
     const gl = document.createElement("canvas").getContext("webgl");
     const info = gl?.getExtension("WEBGL_debug_renderer_info");
