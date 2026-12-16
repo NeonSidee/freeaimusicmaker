@@ -1,5 +1,7 @@
 import "@fontsource-variable/bricolage-grotesque/opsz.css";
 import "@fontsource-variable/instrument-sans";
+import { startTranslating } from "./i18n/translate";
+startTranslating();
 import { inspectWebGpuSupport } from "@zeon.net/ace-step-webgpu";
 import { attachHeard, attachMp3, deleteSong, listSongs, renameSong, saveSong, titleFor, type SavedSong } from "./history";
 import type { WordsReply, WordsRequest } from "./words.worker";
@@ -447,13 +449,15 @@ autoInstrumental();
 
 // Genre chips add or remove themselves from the sound description.
 const chips = [...document.querySelectorAll<HTMLButtonElement>("#style-chips .chip")];
+// The words the music AI knows best are English, whatever language the page is in
+const chipWord = (chip: HTMLButtonElement) => (chip.dataset.word ?? chip.textContent!).replace(/&amp;/g, "&");
 function syncChips() {
   const parts = styleEl.value.split(",").map((p) => p.trim().toLowerCase());
-  for (const chip of chips) chip.setAttribute("aria-pressed", String(parts.includes(chip.textContent!.toLowerCase())));
+  for (const chip of chips) chip.setAttribute("aria-pressed", String(parts.includes(chipWord(chip).toLowerCase())));
 }
 for (const chip of chips) {
   chip.addEventListener("click", () => {
-    const word = chip.textContent!;
+    const word = chipWord(chip);
     const parts = styleEl.value.split(",").map((p) => p.trim()).filter(Boolean);
     const index = parts.findIndex((p) => p.toLowerCase() === word.toLowerCase());
     if (index >= 0) parts.splice(index, 1);

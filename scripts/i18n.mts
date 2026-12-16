@@ -1,0 +1,93 @@
+// Writes the translated copies of the main page (/es/, /pt/, /fr/, /de/) from
+// index.html and src/i18n/strings.ts, before every build. Also writes sitemap.xml.
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { LANGS, STRINGS } from "../src/i18n/strings.ts";
+
+const SITE = "https://freeaimusicmaker.com";
+const BRAND = "Free AI Music Maker";
+const NAMES: Record<string, string> = { en: "English", es: "Español", pt: "Português", fr: "Français", de: "Deutsch" };
+const OG_LOCALE: Record<string, string> = { en: "en_GB", es: "es_ES", pt: "pt_BR", fr: "fr_FR", de: "de_DE" };
+
+const decode = (s: string) =>
+  s.replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&#10;/g, "\n").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const encodeText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const encodeAttr = (s: string) => encodeText(s).replace(/"/g, "&quot;").replace(/\n/g, "&#10;");
+
+let source = readFileSync("index.html", "utf8");
+
+// Every language version points at all the others
+const alternates = [
+  `<link rel="alternate" hreflang="en" href="${SITE}/" />`,
+  ...LANGS.map((l) => `<link rel="alternate" hreflang="${l}" href="${SITE}/${l}/" />`),
+  `<link rel="alternate" hreflang="x-default" href="${SITE}/" />`,
+].join("\n    ");
+const switcher = (current: string) =>
+  `<p class="langs">${["en", ...LANGS]
+    .map((l) => (l === current ? `<span aria-current="page">${NAMES[l]}</span>` : `<a href="/${l === "en" ? "" : `${l}/`}" hreflang="${l}" lang="${l}">${NAMES[l]}</a>`))
+    .join(" ")}</p>`;
+
+function localise(html: string, lang: string, column: number): string {
+  const dict = new Map<string, string>();
+  if (column > 0) for (const row of STRINGS) dict.set(row[0], row[column]!);
+  const t = (s: string) => dict.get(s) ?? s;
+
+  let out = html.replace(/<!--alternates-->[\s\S]*?<!--\/alternates-->/, `<!--alternates-->\n    ${alternates}\n    <!--/alternates-->`);
+  out = out.replace(/<!--langs-->[\s\S]*?<!--\/langs-->/, `<!--langs-->${switcher(lang)}<!--/langs-->`);
+  if (column === 0) return out;
+
+  out = out.replace('<html lang="en">', `<html lang="${lang}">`);
+  const url = `${SITE}/${lang}/`;
+  out = out.replace(`<link rel="canonical" href="${SITE}/" />`, `<link rel="canonical" href="${url}" />`);
+  out = out.replace(`<meta property="og:url" content="${SITE}/" />`, `<meta property="og:url" content="${url}" />`);
+  out = out.replace(/<meta property="og:locale" content="[^"]*" \/>/, `<meta property="og:locale" content="${OG_LOCALE[lang]}" />`);
+  out = out.replace(/"inLanguage": "en"/g, `"inLanguage": "${lang}"`);
+
+  // Text between tags, in the body and the title
+  out = out.replace(/<title>([^<]*)<\/title>/, (_, s: string) => `<title>${encodeText(t(decode(s.trim())))}</title>`);
+  const bodyAt = out.indexOf("<body");
+  let head = out.slice(0, bodyAt);
+  let body = out.slice(bodyAt);
+  body = body.replace(/>([^<>]+)</g, (whole, s: string) => {
+    const text = decode(s).replace(/\s+/g, " ").trim();
+    if (!text || !dict.has(text)) return whole;
+    const lead = s.match(/^\s*/)![0];
+    const tail = s.match(/\s*$/)![0];
+    return `>${lead}${encodeText(t(text))}${tail}<`;
+  });
+  // Hints and labels
+  const attr = (h: string) =>
+    h.replace(/\b(placeholder|title|aria-label|alt|content)="([^"]*)"/g, (whole, name: string, v: string) => {
+      const text = decode(v);
+      return dict.has(text) && text !== BRAND ? `${name}="${encodeAttr(t(text))}"` : whole;
+    });
+  head = attr(head);
+  body = attr(body);
+  // Structured data (questions and answers, names)
+  head = head.replace(/"(name|text|description)": "([^"]*)"/g, (whole, key: string, v: string) =>
+    dict.has(v) && v !== BRAND ? `"${key}": ${JSON.stringify(t(v))}` : whole,
+  );
+  return head + body;
+}
+
+writeFileSync("index.html", localise(source, "en", 0));
+source = readFileSync("index.html", "utf8");
+LANGS.forEach((lang, i) => {
+  mkdirSync(lang, { recursive: true });
+  writeFileSync(`${lang}/index.html`, localise(source, lang, i + 1));
+});
+
+// Sitemap with every language version
+const today = new Date().toISOString().slice(0, 10);
+const links = `\n    <xhtml:link rel="alternate" hreflang="en" href="${SITE}/"/>${LANGS.map((l) => `\n    <xhtml:link rel="alternate" hreflang="${l}" href="${SITE}/${l}/"/>`).join("")}`;
+const pages = ["", ...LANGS.map((l) => `${l}/`)];
+const extra = ["how-it-works/", "blog/free-ai-music-no-signup/"];
+writeFileSync(
+  "public/sitemap.xml",
+  `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+${pages.map((p) => `  <url>\n    <loc>${SITE}/${p}</loc>\n    <lastmod>${today}</lastmod>${links}\n  </url>`).join("\n")}
+${extra.map((p) => `  <url>\n    <loc>${SITE}/${p}</loc>\n    <lastmod>${today}</lastmod>\n  </url>`).join("\n")}
+</urlset>
+`,
+);
+console.log(`i18n: wrote ${LANGS.join(", ")} and sitemap.xml`);

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "node --experimental-strip-types --no-warnings scripts/i18n.mts && tsc --noEmit && vite build",
     "preview": "vite preview",
     "postinstall": "patch-package"
   },

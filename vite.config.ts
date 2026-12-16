@@ -11,6 +11,12 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, "index.html"),
         admin: resolve(__dirname, "admin.html"),
+        es: resolve(__dirname, "es/index.html"),
+        pt: resolve(__dirname, "pt/index.html"),
+        fr: resolve(__dirname, "fr/index.html"),
+        de: resolve(__dirname, "de/index.html"),
+        howItWorks: resolve(__dirname, "how-it-works/index.html"),
+        blogNoSignup: resolve(__dirname, "blog/free-ai-music-no-signup/index.html"),
       },
     },
   },

@@ -10,6 +10,14 @@
     />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://freeaimusicmaker.com/" />
+    <!--alternates-->
+    <link rel="alternate" hreflang="en" href="https://freeaimusicmaker.com/" />
+    <link rel="alternate" hreflang="es" href="https://freeaimusicmaker.com/es/" />
+    <link rel="alternate" hreflang="pt" href="https://freeaimusicmaker.com/pt/" />
+    <link rel="alternate" hreflang="fr" href="https://freeaimusicmaker.com/fr/" />
+    <link rel="alternate" hreflang="de" href="https://freeaimusicmaker.com/de/" />
+    <link rel="alternate" hreflang="x-default" href="https://freeaimusicmaker.com/" />
+    <!--/alternates-->
     <meta name="theme-color" content="#ffffff" />
     <script>
       try {
@@ -23,6 +31,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Free AI Music Maker" />
     <meta property="og:url" content="https://freeaimusicmaker.com/" />
+    <meta property="og:locale" content="en_GB" />
     <meta property="og:title" content="Free AI Music Maker – No Registration, No Credits" />
     <meta property="og:description" content="Write the words, get a full song with vocals. 100% free: no registration, no credits, unlimited songs." />
     <meta property="og:image" content="https://freeaimusicmaker.com/og.png" />
@@ -113,7 +122,7 @@
       "name": "Is Free AI Music Maker really free?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes, 100% free. There are no credits, no subscription, no paid tier and no limit on how many songs you make."
+        "text": "Yes, 100% free. There are no credits, no subscription and no limit on how many songs you make."
       }
     },
     {
@@ -153,7 +162,7 @@
       "name": "What if the song skips some of my lyrics?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Two things help. The page works out how long your words take to sing and sets that as the shortest length you can pick, so every line has room. You can also switch on Strict, next to Instrumental. We then take extra care to sing every line. It needs a one-time extra download and songs take longer to make."
+        "text": "Two things help. The page works out how long your words take to sing and sets that as the shortest length you can pick, so every line has room. You can also switch on Strict, on the lyrics box. We then take extra care to sing every line. It needs a one-time extra download and songs take longer to make."
       }
     },
     {
@@ -177,7 +186,7 @@
       "name": "What do I need to use it?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "A desktop or laptop computer with Chrome or Edge. A gaming PC or a recent Mac works best. Phones and tablets aren't supported yet."
+        "text": "A computer with Chrome or Edge. A gaming PC or a recent Mac is fastest. Newer phones work too, but a song takes a few minutes there."
       }
     },
     {
@@ -279,18 +288,18 @@
             placeholder="Tap a style below, or type your own (e.g. happy pop, girl singing)"
           ></textarea>
           <div class="chips" id="style-chips" role="group" aria-label="Add a genre to the style">
-            <button type="button" class="chip">Pop</button>
-            <button type="button" class="chip">Lo-fi hip hop</button>
-            <button type="button" class="chip">Rock</button>
-            <button type="button" class="chip">EDM</button>
-            <button type="button" class="chip">Acoustic</button>
-            <button type="button" class="chip">R&amp;B</button>
-            <button type="button" class="chip">Trap</button>
-            <button type="button" class="chip">Country</button>
-            <button type="button" class="chip">Jazz</button>
-            <button type="button" class="chip">Cinematic</button>
-            <button type="button" class="chip">Male vocals</button>
-            <button type="button" class="chip">Female vocals</button>
+            <button type="button" class="chip" data-word="Pop">Pop</button>
+            <button type="button" class="chip" data-word="Lo-fi hip hop">Lo-fi hip hop</button>
+            <button type="button" class="chip" data-word="Rock">Rock</button>
+            <button type="button" class="chip" data-word="EDM">EDM</button>
+            <button type="button" class="chip" data-word="Acoustic">Acoustic</button>
+            <button type="button" class="chip" data-word="R&amp;B">R&amp;B</button>
+            <button type="button" class="chip" data-word="Trap">Trap</button>
+            <button type="button" class="chip" data-word="Country">Country</button>
+            <button type="button" class="chip" data-word="Jazz">Jazz</button>
+            <button type="button" class="chip" data-word="Cinematic">Cinematic</button>
+            <button type="button" class="chip" data-word="Male vocals">Male vocals</button>
+            <button type="button" class="chip" data-word="Female vocals">Female vocals</button>
           </div>
         </div>
 
@@ -434,7 +443,7 @@
         <h2 id="faq-heading">Questions</h2>
         <details>
           <summary><h3>Is Free AI Music Maker really free?</h3></summary>
-          <p>Yes, 100% free. There are no credits, no subscription, no paid tier and no limit on how many songs you make.</p>
+          <p>Yes, 100% free. There are no credits, no subscription and no limit on how many songs you make.</p>
         </details>
         <details>
           <summary><h3>Do I need to register or create an account?</h3></summary>
@@ -454,7 +463,7 @@
         </details>
         <details>
           <summary><h3>What if the song skips some of my lyrics?</h3></summary>
-          <p>Two things help. The page works out how long your words take to sing and sets that as the shortest length you can pick, so every line has room. You can also switch on Strict, next to Instrumental. We then take extra care to sing every line. It needs a one-time extra download and songs take longer to make.</p>
+          <p>Two things help. The page works out how long your words take to sing and sets that as the shortest length you can pick, so every line has room. You can also switch on Strict, on the lyrics box. We then take extra care to sing every line. It needs a one-time extra download and songs take longer to make.</p>
         </details>
         <details>
           <summary><h3>What languages can the vocals sing in?</h3></summary>
@@ -466,7 +475,7 @@
         </details>
         <details>
           <summary><h3>What do I need to use it?</h3></summary>
-          <p>A desktop or laptop computer with Chrome or Edge. A gaming PC or a recent Mac works best. Phones and tablets aren&#x27;t supported yet.</p>
+          <p>A computer with Chrome or Edge. A gaming PC or a recent Mac is fastest. Newer phones work too, but a song takes a few minutes there.</p>
         </details>
         <details>
           <summary><h3>Why does the first song take longer?</h3></summary>
@@ -486,7 +495,8 @@
     <footer class="footer">
       <p>Songs are made on your own device. Your lyrics and songs never leave it.</p>
       <p>© 2026 freeaimusicmaker.com</p>
-      <p><a href="/licenses.txt">Licences</a></p>
+      <p><a href="/how-it-works/">How it works</a> · <a href="/licenses.txt">Licences</a></p>
+      <!--langs--><p class="langs"><span aria-current="page">English</span> <a href="/es/" hreflang="es" lang="es">Español</a> <a href="/pt/" hreflang="pt" lang="pt">Português</a> <a href="/fr/" hreflang="fr" lang="fr">Français</a> <a href="/de/" hreflang="de" lang="de">Deutsch</a></p><!--/langs-->
     </footer>
 
     <script type="module" src="/src/main.ts"></script>
