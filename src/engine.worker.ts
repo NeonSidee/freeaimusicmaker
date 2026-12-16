@@ -52,6 +52,7 @@ interface EngineSwitches {
   __aceResident?: { budgetBytes: number; condition: boolean; hostBytes: number } | undefined;
   __aceVaeChunkFrames?: number | undefined;
   __aceFastOff?: string | undefined;
+  __aceLeanCondition?: boolean;
 }
 const switches = globalThis as EngineSwitches;
 let appliedTuning = "";
@@ -94,6 +95,8 @@ function applyTuning(tuning: Tuning, model: ModelId) {
   // Longer windows waste less on overlap but need more scratch memory
   switches.__aceVaeChunkFrames = tuning.tier === "max" ? 128 : tuning.tier === "low" || tuning.tier === "phone" ? 32 : 64;
   setLeanReadAhead(tuning.tier === "phone");
+  // On a phone the two text models are loaded one after the other, never together
+  switches.__aceLeanCondition = tuning.tier === "phone";
 }
 
 /** Give back the graphics memory held between songs (the device stays). */

@@ -1798,7 +1798,7 @@ index 2cd9b50..9a1306d 100644
                  options.onProgress?.(loadedBytes, descriptor.weightBytesF32, tensor.name);
              }
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
-index a23d7aa..9798de6 100644
+index a23d7aa..3e041bb 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/text-condition-pipeline.js
 @@ -1,3 +1,4 @@
@@ -1806,16 +1806,105 @@ index a23d7aa..9798de6 100644
  import { AceStepError, QwenTokenizer, createAdditiveMask, readAceTextConditionCheckpointDescriptor, readQwen3CheckpointDescriptor, ropeTables, tokenizeAceTextConditioning, } from "../../core/dist/index.js";
  import { loadAceTextCondition, } from "./ace-condition-weight-loader.js";
  import { TextOnlyConditionScratch, encodeTextOnlyCondition } from "./condition-encoder.js";
-@@ -41,7 +42,7 @@ export async function loadTextConditionPipeline(device, qwenSource, aceSource, o
-         qwen.dispose();
-         throw error;
+@@ -26,22 +27,30 @@ export async function loadTextConditionPipeline(device, qwenSource, aceSource, o
+     if (options.maxGpuBytes !== undefined && combinedBytes > options.maxGpuBytes) {
+         throw new AceStepError("DEVICE_LIMIT_EXCEEDED", `Text condition weights need ${combinedBytes} f32 bytes, above the ${options.maxGpuBytes}-byte budget`);
+     }
+-    const qwen = await loadQwen3TextEncoder(device, qwenSource, {
++    // A device with very little graphics memory (`globalThis.__aceLeanCondition`)
++    // never holds both text models at once: the first is released before the
++    // second is loaded. Same arithmetic, in two submissions instead of one.
++    const lean = globalThis.__aceLeanCondition === true;
++    const loadQwen = () => loadQwen3TextEncoder(device, qwenSource, {
+         ...(options.signal === undefined ? {} : { signal: options.signal }),
+         onProgress: (done, total, name) => options.onProgress?.("qwen", done, total, name),
+     });
++    const loadAce = () => loadAceTextCondition(device, aceSource, {
++        ...(options.signal === undefined ? {} : { signal: options.signal }),
++        onProgress: (done, total, name) => options.onProgress?.("ace", done, total, name),
++    });
++    let qwen = await loadQwen();
+     let ace;
+-    try {
+-        ace = await loadAceTextCondition(device, aceSource, {
+-            ...(options.signal === undefined ? {} : { signal: options.signal }),
+-            onProgress: (done, total, name) => options.onProgress?.("ace", done, total, name),
+-        });
+-    }
+-    catch (error) {
+-        qwen.dispose();
+-        throw error;
++    if (!lean) {
++        try {
++            ace = await loadAce();
++        }
++        catch (error) {
++            qwen.dispose();
++            throw error;
++        }
      }
 -    const cache = new ComputePipelineCache(device);
 +    const cache = sharedPipelineCache(device);
      let disposed = false;
      let active = 0;
      return {
-@@ -139,4 +140,36 @@ export async function loadTextConditionPipeline(device, qwenSource, aceSource, o
+@@ -56,6 +65,8 @@ export async function loadTextConditionPipeline(device, qwenSource, aceSource, o
+             let complete = false;
+             try {
+                 input.signal?.throwIfAborted();
++                if (qwen === undefined)
++                    qwen = await loadQwen();
+                 const tokens = tokenizeAceTextConditioning(tokenizer, input);
+                 const readOptions = input.signal === undefined ? {} : { signal: input.signal };
+                 const [promptRows, lyricRows] = await Promise.all([
+@@ -65,7 +76,7 @@ export async function loadTextConditionPipeline(device, qwenSource, aceSource, o
+                 input.signal?.throwIfAborted();
+                 const promptSeq = tokens.promptIds.length;
+                 const lyricSeq = tokens.lyricIds.length;
+-                const config = ace.descriptor.lyricConfig;
++                const config = aceDescriptor.lyricConfig;
+                 const promptTables = ropeTables(qwen.descriptor.config.headDim, Array.from({ length: promptSeq }, (_unused, index) => index), qwen.descriptor.config.ropeTheta);
+                 const lyricTables = ropeTables(config.headDim, Array.from({ length: lyricSeq }, (_unused, index) => index), config.ropeTheta);
+                 const store = (values, label) => {
+@@ -95,6 +106,17 @@ export async function loadTextConditionPipeline(device, qwenSource, aceSource, o
+                     noBias,
+                 };
+                 dispatches = encodeQwen3TextEncoder(cache, promptScratch, qwen.weights, promptIo);
++                if (lean) {
++                    submitDispatches(device, dispatches, "ace.text-condition.text");
++                    await device.queue.onSubmittedWorkDone();
++                    for (const dispatch of dispatches)
++                        disposeDispatch(dispatch);
++                    dispatches = [];
++                    qwen.dispose();
++                    qwen = undefined;
++                    input.signal?.throwIfAborted();
++                    ace = await loadAce();
++                }
+                 const packed = encodeTextOnlyCondition(cache, conditionScratch, ace.weights, { lyric: lyricIo, textHidden: promptScratch.output }, new Uint8Array(lyricSeq).fill(1), new Uint8Array(promptSeq).fill(1));
+                 dispatches = [...dispatches, ...packed.dispatches];
+                 input.signal?.throwIfAborted();
+@@ -123,6 +145,10 @@ export async function loadTextConditionPipeline(device, qwenSource, aceSource, o
+                 promptScratch?.dispose();
+                 if (!complete)
+                     conditionScratch?.dispose();
++                if (lean) {
++                    ace?.dispose();
++                    ace = undefined;
++                }
+                 active -= 1;
+             }
+         },
+@@ -132,11 +158,43 @@ export async function loadTextConditionPipeline(device, qwenSource, aceSource, o
+             if (active > 0) {
+                 throw new AceStepError("INTERNAL_INVARIANT", "Cannot dispose a running text condition pipeline");
+             }
+-            qwen.dispose();
+-            ace.dispose();
++            qwen?.dispose();
++            ace?.dispose();
+             cache.clear();
+             disposed = true;
          },
      };
  }
