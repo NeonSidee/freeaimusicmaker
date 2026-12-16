@@ -1091,7 +1091,9 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
   toggle.type = "button";
   toggle.className = "words-toggle";
   toggle.setAttribute("aria-expanded", "false");
-  toggle.innerHTML = '<span>Lyrics</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+  toggle.setAttribute("aria-label", "Show lyrics");
+  toggle.title = "Lyrics";
+  toggle.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   const panel = document.createElement("div");
   panel.className = "words-panel";
   panel.hidden = true;
@@ -1099,6 +1101,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement): WordsBlock {
     const open = panel.hidden;
     panel.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "Hide lyrics" : "Show lyrics");
     if (open) {
       currentLine = undefined;
       paint();
