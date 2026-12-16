@@ -58,15 +58,12 @@ export const onRequest: PagesFunction<Env> = async (context) => {
   }
 
   // ---- add a passkey: with the one-time setup code, or while signed in ----
-  if (path.startsWith("register/") && Number((await setting(env, "setup_code_until")) ?? Infinity) < Date.now()) {
-    await env.DB.prepare("DELETE FROM settings WHERE key IN ('setup_code_hash', 'setup_code_until')").run();
-  }
   if (path === "register/options" && method === "POST") {
     const body = (await request.json().catch(() => ({}))) as { code?: string };
     const authorised = await signedIn(request, env);
     if (!authorised) {
       const hash = await setting(env, "setup_code_hash");
-      if (!hash) return json({ error: "Sign in with your passkey to add another one." }, { status: 403 });
+      if (!hash || passkeys.length > 0) return json({ error: "Sign in with your passkey to add another one." }, { status: 403 });
       if (!body.code || (await sha256Hex(body.code.trim().toUpperCase())) !== hash) return json({ error: "That setup code isn't right." }, { status: 403 });
     }
     const options = await generateRegistrationOptions({
@@ -89,7 +86,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     const authorised = await signedIn(request, env);
     if (!authorised) {
       const hash = await setting(env, "setup_code_hash");
-      if (!hash || (await sha256Hex(pending.code.trim().toUpperCase())) !== hash) return json({ error: "Not allowed." }, { status: 403 });
+      if (!hash || passkeys.length > 0 || (await sha256Hex(pending.code.trim().toUpperCase())) !== hash) return json({ error: "Not allowed." }, { status: 403 });
     }
     const body = (await request.json()) as { response: Parameters<typeof verifyRegistrationResponse>[0]["response"]; name?: string };
     let result;
@@ -224,19 +221,6 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     if (body.waitlist) statements.push(env.DB.prepare("DELETE FROM waitlist"));
     await env.DB.batch(statements);
     return json({ ok: true });
-  }
-
-  // A one-time code for adding a passkey on a new device (works once, for 30 minutes)
-  if (path === "setup-code" && method === "POST") {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const bytes = crypto.getRandomValues(new Uint8Array(12));
-    const raw = [...bytes].map((b) => chars[b % chars.length]).join("");
-    const code = `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8)}`;
-    await env.DB.batch([
-      env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('setup_code_hash', ?)").bind(await sha256Hex(code)),
-      env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('setup_code_until', ?)").bind(String(Date.now() + 30 * 60_000)),
-    ]);
-    return json({ code });
   }
 
   if (path === "waitlist" && method === "GET") {

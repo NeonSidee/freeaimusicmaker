@@ -63,13 +63,11 @@ function signIn(status: { hasPasskey: boolean; setupReady: boolean }) {
               : "No passkey is set up and there's no setup code. Ask for a new setup code."
             : "Sign in with the passkey saved on your device."
         }</p>
-        ${!setup && status.setupReady ? `<button id="use-code" class="link">New device? Add it with a setup code</button>` : ""}
         ${setup && status.setupReady ? `<input id="code" placeholder="Setup code" autocomplete="one-time-code" spellcheck="false" />` : ""}
         ${!setup || status.setupReady ? `<button id="go" class="primary">${setup ? "Create passkey" : "Sign in with passkey"}</button>` : ""}
         <p class="gate-error" id="err" hidden></p>
       </div>
     </main>`;
-  document.getElementById("use-code")?.addEventListener("click", () => signIn({ hasPasskey: false, setupReady: true }));
   const err = document.getElementById("err")!;
   const fail = (text: string) => {
     err.textContent = text;
@@ -85,7 +83,7 @@ function signIn(status: { hasPasskey: boolean; setupReady: boolean }) {
         const options = await res.json();
         if (!res.ok) return fail(options.error);
         const response = await startRegistration({ optionsJSON: options });
-        const name = navigator.userAgent.includes("Windows") ? "Windows PC" : /Mac/.test(navigator.userAgent) ? "Mac" : navigator.platform || "Device";
+        const name = navigator.userAgent.includes("Windows") ? "Windows PC" : navigator.platform || "Device";
         const done = await post("register/verify", { response, name });
         if (!done.ok) return fail((await done.json()).error);
       } else {
