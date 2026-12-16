@@ -1,6 +1,20 @@
-# Free AI Music Maker (freeaimusicmaker.com)
+# Free AI Music Maker
 
-A free AI song generator that runs ACE-Step 1.5 on the visitor's own graphics card through WebGPU. There is no backend: the site is static files, and the model weights download straight from Hugging Face into the visitor's browser, where they are cached.
+**Try it: https://freeaimusicmaker.com**
+
+Turn lyrics into full songs with vocals, or make instrumentals and beats, for free. No signup, no credits, no limits.
+
+Songs are made on the visitor's own device, in the browser, with [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) running on WebGPU. Nothing is uploaded: lyrics and songs never leave the browser, so the site costs nothing to run per song.
+
+- Lyrics to song in 30+ languages, or instrumentals
+- Up to 3 minutes, MP3 and WAV download
+- Words light up as they are sung
+- Works in Chrome and Edge on desktop, and on newer phones
+- Site in English, Spanish, Portuguese, French and German
+
+## How it works
+
+The site is static files plus a small stats and admin backend. The model weights download straight from Hugging Face into the visitor's browser, where they are cached.
 
 ## Run it on your computer
 
@@ -62,3 +76,14 @@ The engine package is patched at install time (`patches/`, applied by `patch-pac
 - ACE-Step WebGPU runtime (zeon-net): MIT.
 - lamejs MP3 encoder: LGPL-3.0, loaded as its own unmodified file.
 - Fonts: Bricolage Grotesque and Instrument Sans, SIL Open Font License, self-hosted.
+
+## Credits
+
+- [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) by ACE Studio and StepFun (MIT)
+- [@zeon.net/ace-step-webgpu](https://www.npmjs.com/package/@zeon.net/ace-step-webgpu) (MIT)
+- Word timing: Whisper large-v3-turbo via transformers.js, voice separation via demucs-web
+- Full list in `public/licenses.txt`
+
+## Licence
+
+MIT
