@@ -178,8 +178,13 @@ export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeco
   const anchored = anchor.flatMap((a, i) => (a ? [i] : []));
   if (anchored.length === 0) return lines;
   for (const i of anchored) {
-    flat[i]!.word.s = anchor[i]!.s;
-    flat[i]!.word.e = Math.max(anchor[i]!.e, anchor[i]!.s + 0.12);
+    const { s, e } = anchor[i]!;
+    // The listening model tends to start a word early when there was music
+    // before it, stretching the word back over the gap. Its end is reliable,
+    // so a word is never longer than it takes to sing.
+    const longest = Math.min(1.6, 0.3 + 0.09 * flat[i]!.key.length);
+    flat[i]!.word.s = Math.max(s, e - longest);
+    flat[i]!.word.e = Math.max(e, flat[i]!.word.s! + 0.12);
   }
 
   const STEP = 0.4; // a usual sung word, for words next to an anchor
@@ -211,8 +216,10 @@ export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeco
     }
     const slot = (end - start) / groups.length;
     groups.forEach(([a, b], k) => {
-      const at = start + k * slot;
-      spread(a, b, at, at + Math.min(slot, (b - a + 1) * STEP * 1.2));
+      // Late in its slot: a line follows a pause more often than it precedes one
+      const length = Math.min(slot, (b - a + 1) * STEP * 1.2);
+      const at = start + (k + 1) * slot - length;
+      spread(a, b, at, at + length);
     });
   };
   /** Words leading up to an anchor in its own line, sung just before it. */
