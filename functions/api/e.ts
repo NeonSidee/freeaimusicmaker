@@ -44,6 +44,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
   const type = typeof body.t === "string" ? body.t : "";
   if (!TYPES.has(type)) return new Response(null, { status: 400 });
 
+  // The owner's own devices say so; their events are kept apart and never counted
+  const own = !!body.p && typeof body.p === "object" && (body.p as Record<string, unknown>).own === true;
+  if (own) delete (body.p as Record<string, unknown>).own;
   const write = async () => {
     await ensureSchema(env);
     const salt = await secret(env, "visitor_salt");
@@ -66,6 +69,14 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
       }
     }
     const now = Date.now();
+    if (own) {
+      await env.DB.prepare("INSERT INTO own_events (ts, type, visitor, country, city, browser, os, device, props) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(now, type, visitor, cf.country ?? null, cf.city ?? null, browser, os, device, props)
+        .run();
+      // Keep only the latest few thousand
+      if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM own_events WHERE id < (SELECT MAX(id) - 5000 FROM own_events)").run();
+      return;
+    }
     await env.DB.prepare(
       "INSERT INTO events (ts, day, type, visitor, country, city, browser, os, device, referrer, props) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )

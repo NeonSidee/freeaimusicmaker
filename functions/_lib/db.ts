@@ -22,6 +22,20 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS events_ts ON events (ts)`,
   `CREATE INDEX IF NOT EXISTS events_type_ts ON events (type, ts)`,
   `CREATE INDEX IF NOT EXISTS events_visitor ON events (visitor)`,
+  // The site owner's own devices: kept apart so they never count in the stats
+  `CREATE TABLE IF NOT EXISTS own_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    visitor TEXT NOT NULL,
+    country TEXT,
+    city TEXT,
+    browser TEXT,
+    os TEXT,
+    device TEXT,
+    props TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS own_events_ts ON own_events (ts)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS waitlist (
     email TEXT PRIMARY KEY,

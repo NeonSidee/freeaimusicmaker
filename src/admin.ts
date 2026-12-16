@@ -3,6 +3,7 @@ import "@fontsource-variable/bricolage-grotesque/opsz.css";
 import "@fontsource-variable/instrument-sans";
 import "./admin.css";
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import { markOwnDevice } from "./track";
 
 type Row = Record<string, string | number | null>;
 interface Stats {
@@ -115,6 +116,8 @@ let refreshTimer = 0;
 let eventFilter: { type?: string; visitor?: string } = {};
 
 async function dashboard() {
+  // Whoever signs in here is the owner: this device stops counting in the stats
+  markOwnDevice();
   app.innerHTML = `
     <header class="top">
       <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28" />Site stats</a>
@@ -122,8 +125,14 @@ async function dashboard() {
         ([d, label]) => `<button role="tab" data-days="${d}" aria-selected="${d === days}">${label}</button>`,
       ).join("")}</div>
       <span class="live" id="live"></span>
-      <button class="ghost" id="add-key" title="Save a passkey on another device">Add device</button>
-      <button class="ghost" id="logout">Sign out</button>
+      <details class="menu">
+        <summary class="ghost" aria-label="More">•••</summary>
+        <div class="menu-list">
+          <button id="add-key">Add a passkey device</button>
+          <button id="reset">Reset all stats…</button>
+          <button id="logout">Sign out</button>
+        </div>
+      </details>
     </header>
     <main class="dash" id="dash"><p class="loading">Loading…</p></main>
     <div class="tip" id="tip" hidden></div>`;
@@ -151,11 +160,22 @@ async function dashboard() {
       alertBox(String(error instanceof Error ? error.message : error));
     }
   });
+  document.getElementById("reset")!.addEventListener("click", async () => {
+    if (prompt("This deletes every visit and event so the stats start from zero. The waitlist and passkeys stay.\n\nType RESET to confirm.") !== "RESET") return;
+    const res = await post("reset", { confirm: "RESET" });
+    alertBox(res.ok ? "Stats reset. Starting fresh." : "Couldn't reset.");
+    void load();
+  });
   await load();
   window.clearInterval(refreshTimer);
+  // Activity is what matters most here, so it updates often; totals once a minute
+  let tick = 0;
   refreshTimer = window.setInterval(() => {
-    if (!document.hidden) void load(true);
-  }, 60_000);
+    if (document.hidden) return;
+    tick += 1;
+    if (tick % 4 === 0) void load(true);
+    else if (!paging) void feed(true);
+  }, 15_000);
 }
 
 function alertBox(text: string) {
@@ -185,6 +205,8 @@ async function loadWaitlist() {
     const response = await fetch("/api/admin/waitlist");
     const list = (await response.json()) as { email: string; created: number; country: string | null; source: string | null }[];
     document.getElementById("waitlist-count")!.textContent = `${fmt(list.length)} ${list.length === 1 ? "email" : "emails"}`;
+    const kpi = document.getElementById("waitlist-kpi");
+    if (kpi) kpi.textContent = fmt(list.length);
     if (list.length === 0) {
       body.innerHTML = '<p class="sub">No one yet.</p>';
       return;
@@ -229,127 +251,139 @@ function render(data: Stats) {
   const returning = num(rows(data, "returning")[0]?.n);
   const compare = days < 3650;
 
-  const tiles: [string, number, number, string?][] = [
-    ["Visitors", visitors, prevVisitors, returning ? `${fmt(returning)} came back on another day` : ""],
-    ["Page views", t("view"), p("view")],
-    ["Songs made", made, p("done"), `by ${fmt(t("done", "visitors"))} people`],
-    ["Downloads", t("download"), p("download"), `by ${fmt(t("download", "visitors"))} people`],
-    ["Songs played", t("play"), p("play")],
-    ["Setups finished", num(setup.finished), p("setup_done"), setup.avgSeconds ? `avg ${fmt(setup.avgSeconds)} s at ${setup.avgMbps} MB/s` : ""],
-  ];
 
   const dash = document.getElementById("dash")!;
+  const avgMake = rows(data, "speed").reduce((acc, r) => (r.warmAvg == null ? acc : [acc[0] + num(r.warmAvg) * num(r.songs), acc[1] + num(r.songs)]), [0, 0]);
+  const kpis: [string, string, string][] = [
+    ["Visitors", fmt(visitors), compare ? change(visitors, prevVisitors) : ""],
+    ["Songs made", fmt(made), compare ? change(made, p("done")) : ""],
+    ["Downloads", fmt(t("download")), compare ? change(t("download"), p("download")) : ""],
+    ["Worked", made + failed ? `${success}%` : "–", failed ? `<span class="delta down">${fmt(failed)} failed</span>` : ""],
+    ["Avg song", avgMake[1] ? `${Math.round(avgMake[0] / avgMake[1])} s` : "–", ""],
+    ["Waitlist", `<span id="waitlist-kpi">–</span>`, ""],
+  ];
+
   dash.innerHTML = `
-    <section class="tiles">
-      ${tiles
-        .map(
-          ([label, value, before, note]) => `
-        <div class="tile">
-          <p class="tile-label">${label}</p>
-          <p class="tile-value">${fmt(value)} ${compare ? change(value, before) : ""}</p>
-          ${note ? `<p class="tile-note">${esc(note)}</p>` : ""}
-        </div>`,
-        )
-        .join("")}
-      <div class="tile">
-        <p class="tile-label">Songs that worked</p>
-        <p class="tile-value">${made + failed ? `${success}%` : "–"}</p>
-        <p class="tile-note">${fmt(failed)} failed, ${fmt(t("cancel"))} cancelled</p>
-      </div>
+    <section class="kpis">
+      ${kpis.map(([label, value, note]) => `<div class="kpi"><span class="kpi-label">${label}</span><span class="kpi-value">${value}</span>${note ? `<span class="kpi-note">${note}</span>` : ""}</div>`).join("")}
     </section>
 
-    <section class="panel wide">
-      <h2>Over time</h2>
-      <div class="multiples">
-        ${spark(rows(data, "daily"), "visitors", "Visitors")}
-        ${spark(rows(data, "daily"), "songs", "Songs made")}
-        ${spark(rows(data, "daily"), "downloads", "Downloads")}
-      </div>
-    </section>
+    <div class="layout">
+      <section class="panel activity" id="activity">
+        <div class="activity-head">
+          <h2>Latest activity <span class="sub">one card per visit, newest first</span></h2>
+          <div class="filters">
+            <select id="type-filter" aria-label="Show only">
+              <option value="">Everything</option>
+              ${Object.entries(EVENT_NAMES)
+                .map(([value, label]) => `<option value="${value}" ${eventFilter.type === value ? "selected" : ""}>${label}</option>`)
+                .join("")}
+            </select>
+            <span id="visitor-filter"></span>
+          </div>
+        </div>
+        <ol class="visits" id="feed"></ol>
+        <button class="ghost more" id="more">Older</button>
+      </section>
 
-    <section class="panel">
-      <h2>From visit to download</h2>
-      ${funnel(rows(data, "funnel")[0] ?? {})}
-    </section>
+      <aside class="side">
+        ${list("Countries", rows(data, "countries").slice(0, 6), (r) => `${flag(r.label)} ${esc(countryName(r.label))}`)}
+        ${list("Devices", rows(data, "devices").slice(0, 4))}
+        ${list("Graphics cards", rows(data, "gpus").slice(0, 6), (r) => esc(cleanGpu(r.label)))}
+        ${list("Why it couldn't run", rows(data, "unsupported").slice(0, 5), undefined, "Nobody blocked")}
+        ${list("Errors", rows(data, "errors").slice(0, 5), undefined, "No errors", "events", "times")}
+        ${list("Styles typed", rows(data, "styles").slice(0, 8), undefined, undefined, "events", "times")}
+      </aside>
+    </div>
 
-    <section class="panel">
-      <h2>Busiest hours <span class="sub">your time, by visitors</span></h2>
-      ${hours(rows(data, "hours"))}
-    </section>
+    <details class="panel fold" id="own">
+      <summary><h2>Your own devices <span class="sub">not counted anywhere above</span></h2></summary>
+      <ol class="visits" id="own-feed"><li class="empty">Loading…</li></ol>
+    </details>
 
-    ${list("Countries", rows(data, "countries"), (r) => `${flag(r.label)} ${esc(countryName(r.label))}`)}
-    ${list("Cities", rows(data, "cities"), (r) => `${flag(String(r.label).slice(-2))} ${esc(String(r.label).slice(0, -4))}`)}
-    ${list("Where they came from", rows(data, "referrers"), (r) => (r.label === "Unknown" ? "Direct or hidden" : esc(r.label)))}
-    ${list("Browsers", rows(data, "browsers"))}
-    ${list("Systems", rows(data, "systems"))}
-    ${list("Devices", rows(data, "devices"))}
-    ${list("Graphics cards", rows(data, "gpus"), (r) => esc(cleanGpu(r.label)))}
-    ${list("Memory class", rows(data, "tiers"), (r) => esc(tierName(r.label)))}
-    ${list("Why it couldn't run", rows(data, "unsupported"), undefined, "Nobody blocked yet")}
-    ${list("Browser languages", rows(data, "languages"))}
-    ${list("Song lengths made", rows(data, "lengths"), (r) => esc(lengthName(r.label)), undefined, "events", "songs")}
-    ${list("Vocal languages", rows(data, "vocalLanguages"), undefined, undefined, "events", "songs")}
-    ${list("Styles people typed", rows(data, "styles"), undefined, undefined, "events", "times")}
-    ${list("Where songs started", rows(data, "sources"), (r) => esc(({ form: "Make my song", again: "Make another version" } as Record<string, string>)[String(r.label)] ?? r.label), undefined, "events", "songs")}
-    ${list("Download formats", rows(data, "formats"), (r) => esc(String(r.label).toUpperCase()), undefined, "events", "downloads")}
-    ${list("Errors", rows(data, "errors"), undefined, "No errors", "events", "times")}
-
-    <section class="panel">
-      <h2>Speed by song length</h2>
-      ${table(rows(data, "speed"), [
-        ["Length", (r) => lengthName(r.seconds)],
-        ["Songs", (r) => fmt(r.songs)],
-        ["Average", (r) => (r.avgSeconds == null ? "–" : `${r.avgSeconds} s`)],
-        ["Without setup", (r) => (r.warmAvg == null ? "–" : `${r.warmAvg} s`)],
-        ["Fastest", (r) => (r.fastest == null ? "–" : `${r.fastest} s`)],
-      ])}
-    </section>
-
-    <section class="panel">
-      <h2>Speed by graphics card <span class="sub">seconds per minute of song</span></h2>
-      ${table(rows(data, "speedByGpu"), [
-        ["Card", (r) => cleanGpu(r.label)],
-        ["Songs", (r) => fmt(r.songs)],
-        ["Per minute", (r) => (r.perMinute == null ? "–" : `${r.perMinute} s`)],
-      ])}
-    </section>
-
-    <section class="panel wide">
-      <h2>People <span class="sub">anonymous; most active first</span></h2>
-      ${table(
-        rows(data, "topVisitors"),
-        [
-          ["Visitor", (r) => `<button class="link" data-visitor="${esc(r.visitor)}">${esc(String(r.visitor).slice(0, 6))}</button>`, true],
-          ["Place", (r) => `${flag(r.country)} ${esc([r.city, countryName(r.country)].filter(Boolean).join(", "))}`, true],
-          ["Browser", (r) => `${r.browser ?? ""} on ${r.os ?? ""}`],
-          ["Views", (r) => fmt(r.views)],
-          ["Songs", (r) => fmt(r.songs)],
-          ["Downloads", (r) => fmt(r.downloads)],
-          ["Last seen", (r) => ago(num(r.last))],
-        ],
-      )}
-    </section>
-
-    <section class="panel wide" id="waitlist">
-      <h2>Premium waitlist <span class="sub" id="waitlist-count"></span></h2>
+    <details class="panel fold" id="waitlist">
+      <summary><h2>Premium waitlist <span class="sub" id="waitlist-count"></span></h2></summary>
       <div id="waitlist-body"><p class="sub">Loading…</p></div>
-    </section>
+    </details>
 
-    <section class="panel wide" id="activity">
-      <h2>Live activity</h2>
-      <div class="filters">
-        <select id="type-filter" aria-label="Show only">
-          <option value="">Everything</option>
-          ${Object.entries(EVENT_NAMES)
-            .map(([value, label]) => `<option value="${value}" ${eventFilter.type === value ? "selected" : ""}>${label}</option>`)
-            .join("")}
-        </select>
-        <span id="visitor-filter"></span>
+    <details class="panel fold">
+      <summary><h2>More stats <span class="sub">trends, funnel, speed, everything else</span></h2></summary>
+      <div class="more-grid">
+        <section class="panel wide">
+          <h2>Over time</h2>
+          <div class="multiples">
+            ${spark(rows(data, "daily"), "visitors", "Visitors")}
+            ${spark(rows(data, "daily"), "songs", "Songs made")}
+            ${spark(rows(data, "daily"), "downloads", "Downloads")}
+          </div>
+        </section>
+        <section class="panel">
+          <h2>From visit to download</h2>
+          ${funnel(rows(data, "funnel")[0] ?? {})}
+        </section>
+        <section class="panel">
+          <h2>Busiest hours <span class="sub">your time</span></h2>
+          ${hours(rows(data, "hours"))}
+        </section>
+        <section class="panel">
+          <h2>Speed by song length</h2>
+          ${table(rows(data, "speed"), [
+            ["Length", (r) => lengthName(r.seconds)],
+            ["Songs", (r) => fmt(r.songs)],
+            ["Average", (r) => (r.avgSeconds == null ? "–" : `${r.avgSeconds} s`)],
+            ["No setup", (r) => (r.warmAvg == null ? "–" : `${r.warmAvg} s`)],
+            ["Fastest", (r) => (r.fastest == null ? "–" : `${r.fastest} s`)],
+          ])}
+        </section>
+        <section class="panel">
+          <h2>Speed by graphics card <span class="sub">s per minute of song</span></h2>
+          ${table(rows(data, "speedByGpu"), [
+            ["Card", (r) => cleanGpu(r.label)],
+            ["Songs", (r) => fmt(r.songs)],
+            ["Per min", (r) => (r.perMinute == null ? "–" : `${r.perMinute} s`)],
+          ])}
+        </section>
+        <section class="panel">
+          <h2>Other numbers</h2>
+          ${table(
+            [
+              { k: "Page views", v: fmt(t("view")) },
+              { k: "Songs played", v: fmt(t("play")) },
+              { k: "Came back another day", v: fmt(returning) },
+              { k: "Downloads of the AI finished", v: `${fmt(setup.finished)}${setup.avgSeconds ? ` (avg ${fmt(setup.avgSeconds)} s, ${setup.avgMbps} MB/s)` : ""}` },
+              { k: "Cancelled", v: fmt(t("cancel")) },
+            ],
+            [["", (r) => String(r.k)], ["", (r) => String(r.v)]],
+          )}
+        </section>
+        ${list("Cities", rows(data, "cities"), (r) => `${flag(String(r.label).slice(-2))} ${esc(String(r.label).slice(0, -4))}`)}
+        ${list("Where they came from", rows(data, "referrers"), (r) => (r.label === "Unknown" ? "Direct or hidden" : esc(r.label)))}
+        ${list("Browsers", rows(data, "browsers"))}
+        ${list("Systems", rows(data, "systems"))}
+        ${list("Memory class", rows(data, "tiers"), (r) => esc(tierName(r.label)))}
+        ${list("Browser languages", rows(data, "languages"))}
+        ${list("Song lengths", rows(data, "lengths"), (r) => esc(lengthName(r.label)), undefined, "events", "songs")}
+        ${list("Vocal languages", rows(data, "vocalLanguages"), undefined, undefined, "events", "songs")}
+        ${list("Where songs started", rows(data, "sources"), (r) => esc(({ form: "Make my song", again: "Make another version" } as Record<string, string>)[String(r.label)] ?? r.label), undefined, "events", "songs")}
+        ${list("Download formats", rows(data, "formats"), (r) => esc(String(r.label).toUpperCase()), undefined, "events", "downloads")}
+        <section class="panel wide">
+          <h2>People <span class="sub">anonymous; most active first</span></h2>
+          ${table(
+            rows(data, "topVisitors"),
+            [
+              ["Visitor", (r) => `<button class="link" data-visitor="${esc(r.visitor)}">${esc(String(r.visitor).slice(0, 6))}</button>`, true],
+              ["Place", (r) => `${flag(r.country)} ${esc([r.city, countryName(r.country)].filter(Boolean).join(", "))}`, true],
+              ["Browser", (r) => `${r.browser ?? ""} on ${r.os ?? ""}`],
+              ["Views", (r) => fmt(r.views)],
+              ["Songs", (r) => fmt(r.songs)],
+              ["Downloads", (r) => fmt(r.downloads)],
+              ["Last seen", (r) => ago(num(r.last))],
+            ],
+          )}
+        </section>
       </div>
-      <ol class="feed" id="feed"></ol>
-      <button class="ghost more" id="more">Older</button>
-    </section>
-    <p class="foot">Updated ${new Date(data.generatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}. Refreshes every minute.</p>`;
+    </details>
+    <p class="foot">Activity updates every 15 seconds, totals every minute. Last: ${new Date(data.generatedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.</p>`;
 
   for (const button of dash.querySelectorAll<HTMLButtonElement>("[data-visitor]")) {
     button.addEventListener("click", () => {
@@ -363,6 +397,10 @@ function render(data: Stats) {
     void feed(true);
   });
   document.getElementById("more")!.addEventListener("click", () => void feed(false));
+  const own = document.getElementById("own") as HTMLDetailsElement;
+  own.addEventListener("toggle", () => {
+    if (own.open) void ownFeed();
+  });
   wireTips(dash);
   void feed(true);
 }
@@ -382,6 +420,14 @@ const EVENT_NAMES: Record<string, string> = {
   delete_cache: "Deleted the AI",
   theme: "Switched theme",
   show_more: "Showed more songs",
+  plan: "Strict switch",
+  words: "Lyrics followed",
+  waitlist: "Joined waitlist",
+  share: "Shared",
+  rename: "Renamed",
+  edit: "Edit",
+  crumb: "Phone progress",
+  crash: "Crashed",
 };
 
 const cleanGpu = (label: unknown) =>
@@ -400,50 +446,111 @@ const lengthName = (value: unknown) => {
   return s >= 60 ? `${s / 60} min` : `${s} s`;
 };
 
-function describe(r: Row): string {
+// One short label per event, for the visit cards
+function step(r: Row): [string, string] {
   let props: Record<string, unknown> = {};
   try {
     props = r.props ? JSON.parse(String(r.props)) : {};
   } catch {
     /* ignore */
   }
-  const parts: string[] = [];
+  const secs = (ms: unknown) => {
+    const s = num(ms) / 1000;
+    return s < 60 ? `${s < 10 ? s.toFixed(1) : Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+  };
+  const style = props.style ? ` “${String(props.style).slice(0, 40)}”` : "";
   switch (r.type) {
-    case "view":
-      if (r.referrer) parts.push(`from ${r.referrer}`);
-      break;
-    case "gpu":
-      parts.push(props.ok ? "can make songs" : `blocked: ${props.reason ?? "unknown"}`);
-      if (props.renderer) parts.push(cleanGpu(props.renderer));
-      break;
-    case "make":
-      parts.push(lengthName(props.seconds));
-      if (props.instrumental) parts.push("instrumental");
-      if (props.style) parts.push(`“${props.style}”`);
-      break;
-    case "done":
-      parts.push(`${lengthName(props.seconds)} in ${(num(props.ms) / 1000).toFixed(1)} s`);
-      if (props.firstRun) parts.push("with setup");
-      break;
-    case "fail":
-      parts.push(String(props.message ?? ""));
-      break;
-    case "download":
-      parts.push(String(props.format ?? "").toUpperCase());
-      break;
-    case "setup_done":
-      parts.push(`${props.mb} MB in ${props.sec} s (${props.mbps} MB/s)`);
-      break;
-    case "theme":
-      parts.push(`to ${props.to}`);
-      break;
+    case "view": return ["", r.referrer ? `Opened from ${r.referrer}` : "Opened the site"];
+    case "gpu": return props.ok ? ["ok", `Can make songs${props.renderer ? ` · ${cleanGpu(props.renderer)}` : ""}${props.phone ? " · phone" : ""}`] : ["bad", `Can't run: ${props.reason ?? "unknown"}`];
+    case "make": return ["act", `Make ${lengthName(props.seconds)}${props.instrumental ? " instrumental" : ""}${style}`];
+    case "setup_start": return ["", "AI download started"];
+    case "setup_done": return ["ok", `AI downloaded (${props.mb} MB in ${props.sec} s)`];
+    case "done": return ["ok", `Song ready in ${secs(props.ms)}${props.firstRun ? " incl. download" : ""}`];
+    case "fail": return ["bad", `Failed: ${String(props.message ?? "").slice(0, 80)}`];
+    case "cancel": return ["", "Cancelled"];
+    case "play": return ["", "Played"];
+    case "download": return ["ok", `Downloaded ${String(props.format ?? "").toUpperCase()}`];
+    case "example": return ["", "Tried an example"];
+    case "delete_cache": return ["", "Deleted the AI"];
+    case "theme": return ["", `Theme: ${props.to}`];
+    case "plan": return ["", `Strict ${props.on ? "on" : "off"}`];
+    case "words": return ["", "Lyrics followed"];
+    case "waitlist": return ["ok", "Joined the waitlist"];
+    case "share": return ["", "Shared"];
+    case "rename": return ["", "Renamed a song"];
+    case "edit": return ["", "Edit"];
+    case "crumb": return ["", `${props.stage}${props.mb ? ` · ${props.mb} MB` : ""}${props.t ? ` · ${props.t} s` : ""}`];
+    case "crash": return ["bad", `Page died at ${props.stage} (${props.mb} MB downloaded)`];
+    default: return ["", String(r.type)];
   }
-  return parts.map(esc).join(" · ");
+}
+
+interface Visit {
+  visitor: string;
+  first: Row;
+  newest: number;
+  oldest: number;
+  events: Row[];
+}
+
+// Events (newest first) into visits: same visitor, no gap longer than 30 minutes
+function visitsOf(list: Row[]): Visit[] {
+  const visits: Visit[] = [];
+  const open = new Map<string, Visit>();
+  for (const r of list) {
+    const who = String(r.visitor);
+    const ts = num(r.ts);
+    let visit = open.get(who);
+    if (!visit || visit.oldest - ts > 30 * 60_000) {
+      visit = { visitor: who, first: r, newest: ts, oldest: ts, events: [] };
+      open.set(who, visit);
+      visits.push(visit);
+    }
+    visit.events.push(r);
+    visit.oldest = ts;
+  }
+  return visits;
+}
+
+function visitCard(visit: Visit, filterable: boolean) {
+  const r = visit.first;
+  const li = document.createElement("li");
+  li.className = "visit";
+  const steps: [string, string, number][] = [];
+  for (const e of [...visit.events].reverse()) {
+    const [kind, text] = step(e);
+    const last = steps[steps.length - 1];
+    if (last && last[1] === text) last[2] += 1;
+    else steps.push([kind, text, 1]);
+  }
+  const place = [r.city, countryName(r.country)].filter(Boolean).join(", ");
+  const span = visit.newest - visit.oldest;
+  li.innerHTML = `
+    <div class="visit-head">
+      <span class="visit-place">${flag(r.country)} ${esc(place || "Unknown place")}</span>
+      <span class="visit-meta">${esc(r.browser ?? "")} · ${esc(r.os ?? "")} · ${esc(r.device ?? "")}${
+        filterable ? ` · <button class="link" data-v="${esc(visit.visitor)}">${esc(visit.visitor.slice(0, 6))}</button>` : ""
+      }</span>
+      <span class="when" title="${new Date(visit.newest).toLocaleString("en-GB")}">${ago(visit.newest)}${span > 60_000 ? ` · ${Math.round(span / 60_000)} min visit` : ""}</span>
+    </div>
+    <ol class="steps">${steps
+      .map(([kind, text, n]) => `<li class="step ${kind}">${esc(text)}${n > 1 ? ` <b>×${n}</b>` : ""}</li>`)
+      .join("")}</ol>`;
+  li.querySelector<HTMLButtonElement>("[data-v]")?.addEventListener("click", () => {
+    eventFilter = { ...eventFilter, visitor: visit.visitor };
+    void feed(true);
+  });
+  return li;
 }
 
 let oldest = 0;
+let paging = false;
+let shown: Row[] = [];
 async function feed(reset: boolean) {
-  if (reset) oldest = 0;
+  if (reset) {
+    oldest = 0;
+    paging = false;
+  } else paging = true;
   const q = new URLSearchParams();
   if (oldest) q.set("before", String(oldest));
   if (eventFilter.type) q.set("type", eventFilter.type);
@@ -453,7 +560,7 @@ async function feed(reset: boolean) {
   const list = (await res.json()) as Row[];
   const el = document.getElementById("feed");
   if (!el) return;
-  if (reset) el.innerHTML = "";
+  shown = reset ? list : [...shown, ...list];
   const vf = document.getElementById("visitor-filter")!;
   vf.innerHTML = eventFilter.visitor
     ? `Visitor ${esc(eventFilter.visitor.slice(0, 6))} <button class="link" id="clear-visitor">show everyone</button>`
@@ -462,23 +569,20 @@ async function feed(reset: boolean) {
     eventFilter = { ...eventFilter, visitor: undefined };
     void feed(true);
   });
-  for (const r of list) {
-    const li = document.createElement("li");
-    li.innerHTML = `
-      <span class="when" title="${new Date(num(r.ts)).toLocaleString("en-GB")}">${ago(num(r.ts))}</span>
-      <span class="what ev-${esc(r.type)}">${esc(EVENT_NAMES[String(r.type)] ?? r.type)}</span>
-      <span class="detail">${describe(r)}</span>
-      <span class="who"><button class="link" data-v="${esc(r.visitor)}">${esc(String(r.visitor).slice(0, 6))}</button>
-        ${flag(r.country)} ${esc(r.city ?? countryName(r.country))} · ${esc(r.browser)} · ${esc(r.device)}</span>`;
-    li.querySelector<HTMLButtonElement>("[data-v]")!.addEventListener("click", () => {
-      eventFilter = { ...eventFilter, visitor: String(r.visitor) };
-      void feed(true);
-    });
-    el.append(li);
-  }
+  el.replaceChildren(...visitsOf(shown).map((visit) => visitCard(visit, true)));
   if (list.length) oldest = num(list[list.length - 1]!.ts);
   document.getElementById("more")!.hidden = list.length < 100;
-  if (reset && !list.length) el.innerHTML = `<li class="empty">Nothing yet.</li>`;
+  if (!shown.length) el.innerHTML = `<li class="empty">Nothing yet. Visits show up here as they happen.</li>`;
+}
+
+async function ownFeed() {
+  const el = document.getElementById("own-feed");
+  if (!el) return;
+  const res = await api("own");
+  if (!res.ok) return;
+  const list = (await res.json()) as Row[];
+  el.replaceChildren(...visitsOf(list).map((visit) => visitCard(visit, false)));
+  if (!list.length) el.innerHTML = `<li class="empty">Nothing from your devices yet. Open the site on your phone with ?me at the end of the address to mark it as yours.</li>`;
 }
 
 // ---------- small charts, all single-series ----------

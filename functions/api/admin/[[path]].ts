@@ -203,6 +203,26 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     return json((await env.DB.prepare(sql).bind(...args).all()).results);
   }
 
+  // The owner's own devices (not counted anywhere else), for checking how the site behaves on them
+  if (path === "own" && method === "GET") {
+    await ensureSchema(env);
+    return json(
+      (await env.DB.prepare("SELECT id, ts, type, visitor, country, city, browser, os, device, props FROM own_events ORDER BY ts DESC, id DESC LIMIT 150").all())
+        .results,
+    );
+  }
+
+  // Start the stats over. Passkeys, settings and the waitlist are kept unless asked.
+  if (path === "reset" && method === "POST") {
+    await ensureSchema(env);
+    const body = (await request.json().catch(() => ({}))) as { confirm?: string; waitlist?: boolean };
+    if (body.confirm !== "RESET") return json({ error: "Confirm with RESET." }, { status: 400 });
+    const statements = [env.DB.prepare("DELETE FROM events"), env.DB.prepare("DELETE FROM own_events"), env.DB.prepare("DELETE FROM waitlist_tries")];
+    if (body.waitlist) statements.push(env.DB.prepare("DELETE FROM waitlist"));
+    await env.DB.batch(statements);
+    return json({ ok: true });
+  }
+
   if (path === "waitlist" && method === "GET") {
     await ensureSchema(env);
     return json((await env.DB.prepare("SELECT email, created, country, source FROM waitlist ORDER BY created DESC LIMIT 5000").all()).results);

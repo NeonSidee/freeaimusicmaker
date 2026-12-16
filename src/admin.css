@@ -552,3 +552,233 @@ tr:last-child td {
     overflow-x: auto;
   }
 }
+
+/* ---------- compact layout: activity first ---------- */
+.dash {
+  max-width: 1240px;
+}
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.kpi {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+}
+.kpi-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.kpi-value {
+  font: 700 22px/1.1 var(--display);
+}
+.kpi-note {
+  font-size: 12px;
+}
+.kpi-note .delta {
+  margin: 0;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 14px;
+  align-items: start;
+}
+.layout .panel,
+.side .panel {
+  margin: 0;
+}
+.side {
+  display: grid;
+  gap: 10px;
+}
+.side .panel {
+  padding: 12px 14px;
+}
+.side h2 {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.activity-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.activity-head h2 {
+  margin: 0;
+}
+.activity-head .filters {
+  margin: 0;
+}
+.visits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.visit {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--field);
+}
+.visit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 7px;
+  font-size: 13px;
+}
+.visit-place {
+  font-weight: 600;
+}
+.visit-meta {
+  color: var(--muted);
+}
+.visit-head .when {
+  margin-left: auto;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.step {
+  font-size: 12.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.step b {
+  color: var(--muted);
+  font-weight: 600;
+}
+.step.act {
+  border-color: var(--brand);
+  color: var(--link);
+}
+.step.ok {
+  border-color: color-mix(in srgb, var(--ok) 55%, transparent);
+}
+.step.ok::before {
+  content: "✓ ";
+  color: var(--ok);
+}
+.step.bad {
+  border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+  color: var(--danger);
+}
+.step.bad::before {
+  content: "✕ ";
+}
+.fold {
+  margin-top: 14px;
+}
+.fold > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fold > summary h2 {
+  display: inline;
+  margin: 0;
+  font-size: 16px;
+}
+.fold > summary::after {
+  content: "Show";
+  float: right;
+  font-size: 13px;
+  color: var(--link);
+}
+.fold[open] > summary::after {
+  content: "Hide";
+}
+.fold[open] > summary {
+  margin-bottom: 12px;
+}
+.more-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+.more-grid .panel {
+  margin: 0;
+}
+.more-grid .wide {
+  grid-column: 1 / -1;
+}
+.menu {
+  position: relative;
+}
+.menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.menu > summary::-webkit-details-marker {
+  display: none;
+}
+.menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 10;
+  display: grid;
+  min-width: 200px;
+  padding: 6px;
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+.menu-list button {
+  text-align: left;
+  background: none;
+  border: 0;
+  color: var(--ink);
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.menu-list button:hover {
+  background: var(--brand-soft);
+}
+@media (max-width: 980px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  .side {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+  .kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .visit-head .when {
+    margin-left: 0;
+  }
+}
