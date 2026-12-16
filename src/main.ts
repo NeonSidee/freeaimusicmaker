@@ -1489,8 +1489,18 @@ function buildSong(song: SavedSong): SongNode {
   meta.className = "meta";
   const style = song.settings.style.trim() || (song.settings.instrumental ? "Instrumental" : "Pop");
   meta.textContent = style.length > 70 ? `${style.slice(0, 69)}…` : style;
-  meta.title = `Seed ${song.seed}`;
   info.append(title, meta);
+  // Barely there in the corner: the seed, to make this exact song again
+  const seed = document.createElement("span");
+  seed.className = "song-seed";
+  seed.textContent = `Seed ${song.seed}`;
+  seed.title = "Click to copy. Put it in More options, Seed, to make this song again.";
+  seed.addEventListener("click", () => {
+    void navigator.clipboard?.writeText(String(song.seed)).then(() => {
+      seed.textContent = "Copied";
+      window.setTimeout(() => (seed.textContent = `Seed ${song.seed}`), 1200);
+    });
+  });
 
   const wavUrl = URL.createObjectURL(song.wav);
   const { wrap: player, audio } = createPlayer(wavUrl, song.durationSeconds, song.title);
@@ -1536,7 +1546,7 @@ function buildSong(song: SavedSong): SongNode {
   body.append(info, player);
   const words = sungLyrics(song) ? wordsBlock(song, audio, meta) : undefined;
   if (words) body.append(words.el);
-  li.append(body, actions);
+  li.append(seed, body, actions);
   return {
     li,
     audio,
