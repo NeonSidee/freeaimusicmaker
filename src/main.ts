@@ -495,22 +495,38 @@ async function checkGpu() {
     return;
   }
   try {
-    const report = await inspectWebGpuSupport({ powerPreference: "high-performance" });
+    let report = await inspectWebGpuSupport({ powerPreference: "high-performance" });
+    // Some systems only hand out a graphics adapter when no preference is given
+    if (!report.supported && /No WebGPU adapter/i.test(report.reasons.join(" "))) report = await inspectWebGpuSupport({});
     if (!report.supported) {
       const reasons = report.reasons.join(" ");
       const noGraphics = /No WebGPU adapter|requestAdapter failed|does not expose/i.test(reasons);
       // No adapter is a browser or settings problem, not an old graphics card.
+      // If plain web graphics (WebGL) work, acceleration is on and the browser has just
+      // ruled this graphics card out for WebGPU (old driver, or not supported yet).
+      const webgl = (() => {
+        try {
+          return !!document.createElement("canvas").getContext("webgl2");
+        } catch {
+          return false;
+        }
+      })();
       const message = mobile
         ? "This phone can't make songs here yet. Update its browser, or open this page on a computer."
         : !noGraphics
         ? "This computer's graphics card is too old to make songs here. A computer with a newer graphics card will work."
-        : chromium
+        : chromium && webgl
+          ? "This browser doesn't support this computer's graphics card for making songs yet. Update the browser and your graphics driver, then come back."
+          : chromium
           ? "Graphics acceleration is turned off in this browser, so it can't make songs. Turn on “Use graphics acceleration when available” in the browser's settings, restart the browser and come back. If it's already on, update the browser and your graphics driver."
           : `This browser can't make songs on this computer yet. ${browserAdvice}`;
       showError(message, `${reasons} ${report.adapter?.label ?? ""} ${ua}`);
       track("gpu", {
         ok: false,
-        reason: noGraphics ? (chromium ? "No adapter (acceleration off?)" : "No adapter") : "Card too old",
+        reason: mobile
+          ? noGraphics ? "Phone browser has no WebGPU" : "Phone graphics too weak"
+          : noGraphics ? (chromium ? (webgl ? "Graphics card not supported by browser" : "Graphics acceleration off") : "No adapter") : "Card too old",
+        webgl,
         detail: reasons.slice(0, 200),
         vendor: report.adapter?.vendor || undefined,
         renderer: rendererName() || undefined,
