@@ -22,7 +22,8 @@ import { tidyLyrics } from "./lyrics";
 import {
   BUNDLE_REPO,
   BUNDLE_REVISION,
-  PLANNER_SUBDIRECTORY,
+  PLANNER_REPO,
+  PLANNER_REVISION,
   XL_TURBO_REPO,
   XL_TURBO_REVISION,
   type ModelId,
@@ -317,7 +318,7 @@ async function planSong(
       onProgress("lm.load", 0, 1);
       const t0 = performance.now();
       await ace.loadLm({
-        source: source({ repo: BUNDLE_REPO, revision: BUNDLE_REVISION, subdirectory: PLANNER_SUBDIRECTORY }),
+        source: source({ repo: PLANNER_REPO, revision: PLANNER_REVISION }),
         signal,
       });
       prof("lm.load", performance.now() - t0);

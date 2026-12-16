@@ -6,7 +6,7 @@ import type { Mp3Reply, Mp3Request } from "./mp3.worker";
 import { CACHE_NAME } from "./cache";
 import { nextExample } from "./examples";
 import { languagesForScript, singingSeconds } from "./lyrics";
-import { MODELS, PLANNER_APPROX_BYTES, PLANNER_SUBDIRECTORY, SHARED_APPROX_BYTES, formatGb, type ModelId } from "./models";
+import { MODELS, PLANNER_APPROX_BYTES, PLANNER_MARKER, SHARED_APPROX_BYTES, formatGb, type ModelId } from "./models";
 import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
 import { memoryTier, rememberTier, rendererName } from "./tier";
 import { track } from "./track";
@@ -102,7 +102,7 @@ const saved: Record<Part, number> = { standard: 0, hq: 0, shared: 0, planner: 0 
 const setupDone: Record<ModelId, boolean> = { standard: false, hq: false };
 
 function partOf(key: string): Part {
-  if (key.includes(PLANNER_SUBDIRECTORY)) return "planner";
+  if (key.includes(PLANNER_MARKER)) return "planner";
   if (key.includes("acestep-v15-xl-turbo")) return "hq";
   if (key.includes("/acestep-v15-turbo@")) return "standard";
   return "shared";
