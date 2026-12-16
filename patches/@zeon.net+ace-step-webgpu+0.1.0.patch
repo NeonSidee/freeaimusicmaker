@@ -1,3 +1,75 @@
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/core/dist/ops/lm-sampling.js b/node_modules/@zeon.net/ace-step-webgpu/core/dist/ops/lm-sampling.js
+index ac261fe..c940d04 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/core/dist/ops/lm-sampling.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/core/dist/ops/lm-sampling.js
+@@ -60,22 +60,53 @@ export function applyTopK(logits, topK) {
+ export function applyTopP(logits, topP) {
+     if (topP === undefined || !(topP > 0 && topP < 1))
+         return logits;
+-    const order = Array.from(logits.keys()).sort((a, b) => logits[b] - logits[a] || a - b);
+-    const max = logits[order[0]];
++    let max = Number.NEGATIVE_INFINITY;
++    for (let i = 0; i < logits.length; i += 1) {
++        if (logits[i] > max)
++            max = logits[i];
++    }
++    if (!(max > Number.NEGATIVE_INFINITY))
++        return logits;
+     let total = 0;
+-    for (const index of order)
+-        total += Math.exp(logits[index] - max);
+-    let cumulative = 0;
+-    let previousExceeded = false;
+-    for (const index of order) {
+-        // Shifted by one: removal depends on the probability mass before this token.
+-        const remove = previousExceeded;
+-        cumulative += Math.exp(logits[index] - max) / total;
+-        previousExceeded = cumulative > topP;
+-        if (remove)
+-            logits[index] = Number.NEGATIVE_INFINITY;
++    for (let i = 0; i < logits.length; i += 1)
++        total += Math.exp(logits[i] - max);
++    // Sorting the whole vocabulary for every token costs more than running the
++    // model. The nucleus sits among the likeliest tokens, so only those are
++    // sorted, in a band below the maximum that widens until it holds all of it.
++    for (let band = 12;; band *= 2) {
++        const floor = max - band;
++        const order = [];
++        for (let i = 0; i < logits.length; i += 1) {
++            if (logits[i] >= floor)
++                order.push(i);
++        }
++        const whole = order.length === logits.length || band > 1e4;
++        order.sort((a, b) => logits[b] - logits[a] || a - b);
++        let cumulative = 0;
++        let keep = order.length;
++        let exceeded = false;
++        for (let n = 0; n < order.length; n += 1) {
++            // Shifted by one: removal depends on the probability mass before this token.
++            if (exceeded) {
++                keep = n;
++                break;
++            }
++            cumulative += Math.exp(logits[order[n]] - max) / total;
++            exceeded = cumulative > topP;
++        }
++        if (!exceeded && !whole)
++            continue;
++        if (keep === order.length && whole)
++            return logits;
++        const cut = logits[order[keep - 1]];
++        const kept = new Set(order.slice(0, keep));
++        for (let i = 0; i < logits.length; i += 1) {
++            const value = logits[i];
++            if (value < cut || (value === cut && !kept.has(i)))
++                logits[i] = Number.NEGATIVE_INFINITY;
++        }
++        return logits;
+     }
+-    return logits;
+ }
+ /**
+  * Upstream's `_sample_tokens`: softmax of `logits / temperature` and a draw,
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-condition-weight-loader.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-condition-weight-loader.js
 index c6a36ab..1552035 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/ace-condition-weight-loader.js
@@ -330,6 +402,50 @@ index 45a46bf..6a0e2eb 100644
  }
  //# sourceMappingURL=ace-dit-weight-reader.js.map
 \ No newline at end of file
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/audio-tokenizer-loader.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/audio-tokenizer-loader.js
+index 4b343a7..1afa463 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/audio-tokenizer-loader.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/audio-tokenizer-loader.js
+@@ -11,7 +11,15 @@ import { GpuWeightStore, readBufferBytes } from "./weights.js";
+  */
+ export async function loadAceAudioTokenizer(device, source, options = {}) {
+     const descriptor = await readAceAudioTokenizerDescriptor(source, options);
+-    const tensors = [...descriptor.tokenizerWeights, ...descriptor.detokenizerWeights];
++    // Turning codes into audio only needs the detokenizer and the quantizer's
++    // way out; `decodeOnly` leaves the other half of the weights unread.
++    const decodeOnly = options.decodeOnly === true;
++    const tensors = decodeOnly
++        ? [
++            ...descriptor.tokenizerWeights.filter((tensor) => tensor.name.startsWith("tokenizer.quantizer.project_out.")),
++            ...descriptor.detokenizerWeights,
++        ]
++        : [...descriptor.tokenizerWeights, ...descriptor.detokenizerWeights];
+     const maxFetchBytes = Math.max(32 * 1024 * 1024, ...tensors.map((tensor) => tensor.byteLength));
+     const store = new GpuWeightStore(device);
+     try {
+@@ -65,7 +73,12 @@ export async function loadAceAudioTokenizer(device, source, options = {}) {
+                 mlpDown: at(`${p}mlp.down_proj.weight`),
+             };
+         });
+-        const tokenizer = {
++        const tokenizer = decodeOnly
++            ? {
++                projectOutWeight: at("tokenizer.quantizer.project_out.weight"),
++                projectOutBias: at("tokenizer.quantizer.project_out.bias"),
++            }
++            : {
+             acousticProjWeight: at("tokenizer.audio_acoustic_proj.weight"),
+             acousticProjBias: at("tokenizer.audio_acoustic_proj.bias"),
+             embedWeight: at("tokenizer.attention_pooler.embed_tokens.weight"),
+@@ -183,7 +196,7 @@ export async function decodeAudioCodes(cache, source, codes, options = {}) {
+     if (tokens === 0) {
+         throw new AceStepError("INTERNAL_INVARIANT", "No audio codes to decode");
+     }
+-    const loaded = await loadAceAudioTokenizer(device, source, options);
++    const loaded = await loadAceAudioTokenizer(device, source, { ...options, decodeOnly: true });
+     try {
+         const { config } = loaded.descriptor;
+         const size = fsqCodebookSize(config.levels);
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/condition-encoder.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/condition-encoder.js
 index babfcb1..5ac1e2b 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/condition-encoder.js
@@ -1192,16 +1308,26 @@ index 0000000..0801ea2
 +    };
 +}
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-generate.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-generate.js
-index 5a2c329..eade63e 100644
+index 5a2c329..3de0031 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-generate.js
 +++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-generate.js
-@@ -45,9 +45,16 @@ export async function generateLmTokens(lm, options) {
+@@ -34,6 +34,7 @@ export async function generateLmTokens(lm, options) {
+             : await lm.forward(unconditional, cfg.prompt, signal);
+         for (let step = 0; step < maxNewTokens; step += 1) {
+             options.signal?.throwIfAborted();
++            const __tc = performance.now();
+             if (uncondLogits !== undefined && cfg !== undefined) {
+                 combineLmCfg(logits, uncondLogits, cfg.scale, options.constraint?.cfgValid);
+             }
+@@ -45,10 +46,20 @@ export async function generateLmTokens(lm, options) {
              options.onToken?.(token, step);
              if (stops.has(token) || step + 1 === maxNewTokens)
                  break;
 -            logits = await lm.forward(conditional, [token], signal);
 -            if (unconditional !== undefined) {
 -                uncondLogits = await lm.forward(unconditional, [token], signal);
++            globalThis.__prof?.("lm.pick", performance.now() - __tc);
++            const __tf = performance.now();
 +            // Both passes are queued before either is awaited: forward() submits
 +            // its work and its readback synchronously, so the two share one
 +            // round trip to the graphics card instead of taking one each.
@@ -1209,12 +1335,14 @@ index 5a2c329..eade63e 100644
 +            const nextUncond = unconditional === undefined ? undefined : lm.forward(unconditional, [token], signal);
 +            if (nextUncond !== undefined) {
 +                [logits, uncondLogits] = await Promise.all([next, nextUncond]);
-+            }
+             }
 +            else {
 +                logits = await next;
-             }
++            }
++            globalThis.__prof?.("lm.step", performance.now() - __tf);
          }
          return generated;
+     }
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-model.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-model.js
 index c364385..a306f2d 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-model.js
