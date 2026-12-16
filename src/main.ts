@@ -257,8 +257,7 @@ modelOptions.addEventListener("change", updateFirstRunNote);
 
 function updatePlanHint() {
   // The hint stays short; the download and the extra time are explained under the button
-  const plan = planEl.closest<HTMLElement>(".plan-toggle")!;
-  plan.classList.toggle("is-off", instrumentalEl.checked);
+  $("plan-chip").classList.toggle("is-off", instrumentalEl.checked);
   planEl.disabled = instrumentalEl.checked;
 }
 planEl.checked = localStorage.getItem("songgen:plan") === "1";
@@ -286,7 +285,6 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(".tag")) {
 // Instrumental follows the lyrics box: on while it's empty, off once someone
 // writes, back on if they clear it. People can still switch it on by hand to
 // keep their words but make a version without vocals.
-const instrumentalHint = $<HTMLSpanElement>("instrumental-hint");
 const sheetEl = lyricsEl.closest<HTMLElement>(".sheet")!;
 const lyricsEmpty = () => lyricsEl.value.trim() === "";
 
@@ -294,11 +292,6 @@ function syncInstrumental() {
   const on = instrumentalEl.checked;
   languageEl.disabled = on;
   sheetEl.classList.toggle("is-instrumental", on && !lyricsEmpty());
-  instrumentalHint.textContent = lyricsEmpty()
-    ? "No lyrics yet, so the song has no vocals"
-    : on
-      ? "Your lyrics are kept but won't be sung"
-      : "Your lyrics will be sung";
 }
 function autoInstrumental() {
   instrumentalEl.checked = lyricsEmpty();

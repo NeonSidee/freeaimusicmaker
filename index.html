@@ -243,7 +243,7 @@
       <form class="card" id="studio" novalidate>
         <div class="sheet">
           <div class="sheet-head">
-            <label for="lyrics" class="sheet-title"><span class="step-num" aria-hidden="true">1</span>Write your words</label>
+            <label for="lyrics" class="sheet-title">Lyrics <span class="optional">optional</span></label>
             <div class="tag-row" role="group" aria-label="Insert a song section">
               <button type="button" class="tag" data-tag="[Intro]">Intro</button>
               <button type="button" class="tag" data-tag="[Verse]">Verse</button>
@@ -260,26 +260,18 @@
             placeholder="[Verse]&#10;Write your first line here&#10;Keep it simple, sing it clear&#10;&#10;[Chorus]&#10;This is the part they'll sing along"
           ></textarea>
           <div class="sheet-foot">
-            <label class="toggle">
-              <input type="checkbox" id="instrumental" name="instrumental" role="switch" checked />
-              <span class="toggle-text">
-                <span class="toggle-title">Instrumental</span>
-                <span class="toggle-hint" id="instrumental-hint">No lyrics yet, so the song has no vocals</span>
-              </span>
-            </label>
-            <label class="toggle plan-toggle">
-              <input type="checkbox" id="plan" name="plan" role="switch" />
-              <span class="toggle-text">
-                <span class="toggle-title">Strict</span>
-                <span class="toggle-hint" id="plan-hint">Sings your lines more exactly</span>
-              </span>
+            <input type="checkbox" id="instrumental" name="instrumental" checked hidden />
+            <label class="chip-toggle" id="plan-chip" title="Takes extra care to sing every line. Songs take longer to make.">
+              <input type="checkbox" id="plan" name="plan" />
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".5"/></svg>
+              <span>Strict</span>
             </label>
             <button type="button" class="example-btn" id="surprise">✨ Try an example</button>
           </div>
         </div>
 
         <div class="field">
-          <label for="style"><span class="step-num" aria-hidden="true">2</span>Pick a style</label>
+          <label for="style">Sound</label>
           <textarea
             id="style"
             name="style"
@@ -365,7 +357,7 @@
           </div>
         </details>
 
-        <button type="submit" class="make" id="make"><span class="step-num on-brand" aria-hidden="true">3</span>Make my song</button>
+        <button type="submit" class="make" id="make">Make my song</button>
         <p class="first-run small" id="first-run" hidden></p>
 
         <div class="progress" id="progress" hidden aria-live="polite">
