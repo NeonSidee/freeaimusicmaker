@@ -441,10 +441,23 @@ $<HTMLButtonElement>("surprise").addEventListener("click", () => {
 let gpuSupported = false;
 async function checkGpu() {
   const ua = navigator.userAgent;
-  const mobile = /Mobi|Android|iPhone|iPad/i.test(ua);
+  // iPads ask for the desktop site and say "Macintosh", but have a touch screen
+  const ipad = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  const mobile = /Mobi|Android|iPhone|iPad/i.test(ua) || ipad;
   // Chrome, Edge and their relatives are where this is known to work well
   const chromium = /Chrome\/\d+/.test(ua);
   const browserAdvice = "Open this page in Chrome or Edge on a computer.";
+  // Phones and tablets may have the graphics side (Safari does now), but a
+  // browser tab there gets only a few GB of memory: the song AI needs more,
+  // and the tab would be closed after the big download. Stop before it starts.
+  if (mobile) {
+    showError(
+      "Phones and tablets can't run the music AI yet. Open this page on a computer in Chrome or Edge.",
+      `Phone or tablet: a browser tab there has too little memory for the music AI. ${ua}`,
+    );
+    track("gpu", { ok: false, reason: "Phone or tablet", renderer: rendererName() || undefined });
+    return;
+  }
   if (!(navigator as Navigator & { gpu?: GPU }).gpu) {
     showError(
       mobile
