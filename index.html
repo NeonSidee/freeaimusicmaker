@@ -153,7 +153,7 @@
       "name": "What if the song skips some of my lyrics?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Two things help. Give the words room: if the page says there are a lot of words for the length you picked, choose a longer song. And switch on Stick to my lyrics under More options. A helper then plans where each line goes before the music is made. It needs a one-time extra download and songs take longer to make."
+        "text": "Two things help. The page works out how long your words take to sing and sets that as the shortest length you can pick, so every line has room. You can also switch on Stick to my lyrics under More options. A helper then plans where each line goes before the music is made. It needs a one-time extra download and songs take longer to make."
       }
     },
     {
@@ -270,10 +270,6 @@
             <button type="button" class="example-btn" id="surprise">✨ Try an example</button>
           </div>
         </div>
-        <p class="fit-hint small" id="fit-hint" hidden>
-          <span id="fit-text"></span>
-          <button type="button" class="link-btn" id="fit-fix"></button>
-        </p>
 
         <div class="field">
           <label for="style"><span class="step-num" aria-hidden="true">2</span>Pick a style</label>
@@ -308,6 +304,7 @@
               <label><input type="radio" name="length" value="120" /><span>2 min</span></label>
               <label><input type="radio" name="length" value="180" /><span>3 min</span></label>
             </div>
+            <p class="small length-note" id="length-note" hidden></p>
           </fieldset>
           <div class="field">
             <label for="language">Vocal language</label>
@@ -464,7 +461,7 @@
         </details>
         <details>
           <summary><h3>What if the song skips some of my lyrics?</h3></summary>
-          <p>Two things help. Give the words room: if the page says there are a lot of words for the length you picked, choose a longer song. And switch on Stick to my lyrics under More options. A helper then plans where each line goes before the music is made. It needs a one-time extra download and songs take longer to make.</p>
+          <p>Two things help. The page works out how long your words take to sing and sets that as the shortest length you can pick, so every line has room. You can also switch on Stick to my lyrics under More options. A helper then plans where each line goes before the music is made. It needs a one-time extra download and songs take longer to make.</p>
         </details>
         <details>
           <summary><h3>What languages can the vocals sing in?</h3></summary>

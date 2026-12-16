@@ -25,9 +25,6 @@ const speedEl = $<HTMLSelectElement>("speed");
 const seedEl = $<HTMLInputElement>("seed");
 const planEl = $<HTMLInputElement>("plan");
 const planHintEl = $<HTMLSpanElement>("plan-hint");
-const fitHintEl = $<HTMLParagraphElement>("fit-hint");
-const fitTextEl = $<HTMLSpanElement>("fit-text");
-const fitFixBtn = $<HTMLButtonElement>("fit-fix");
 const makeBtn = $<HTMLButtonElement>("make");
 const firstRunEl = $<HTMLParagraphElement>("first-run");
 const progressEl = $<HTMLDivElement>("progress");
@@ -231,40 +228,57 @@ function autoInstrumental() {
 
 // ---------- helping the words fit ----------
 
-const LENGTHS: [number, string][] = [[30, "30 s"], [60, "1 min"], [120, "2 min"], [180, "3 min"]];
-const chosenLength = () => Number(form.querySelector<HTMLInputElement>('input[name="length"]:checked')?.value ?? 60);
-// Singing can be a little brisker than the estimate before lines get dropped
-const FIT_SLACK = 1.25;
-let fitTarget = 0;
+// The four lengths on offer. Lyrics set a floor: the words have to fit, so
+// lengths that are too short switch off, and the first one left becomes the
+// shortest length that fits ("30 s" turns into "44 s").
+const LENGTHS = [30, 60, 120, 180];
+const lengthInputs = [...form.querySelectorAll<HTMLInputElement>('input[name="length"]')];
+const lengthNote = $<HTMLParagraphElement>("length-note");
+const chosenLength = () => Number(lengthInputs.find((input) => input.checked)?.value ?? 60);
+let wantedLength = 1; // the slot the person picked (1 min to begin with)
 
-/** Too many words for the chosen length is the usual reason lines get skipped. */
-function updateFit() {
-  const need = instrumentalEl.checked ? 0 : singingSeconds(lyricsEl.value);
-  const chosen = chosenLength();
-  if (need <= chosen * FIT_SLACK) {
-    fitHintEl.hidden = true;
-    return;
-  }
-  const chosenName = LENGTHS.find(([seconds]) => seconds === chosen)?.[1] ?? `${chosen} s`;
-  const fits = LENGTHS.find(([seconds]) => seconds > chosen && need <= seconds * FIT_SLACK);
-  const longest = LENGTHS[LENGTHS.length - 1]!;
-  const target = fits ?? (chosen < longest[0] ? longest : undefined);
-  fitTarget = target?.[0] ?? 0;
-  fitTextEl.textContent = fits
-    ? `That is a lot of words for ${chosenName}, so some lines may get skipped.`
-    : `That is a lot of words, even for ${longest[1]}. Some lines may get skipped, so shorter lyrics work best.`;
-  fitFixBtn.hidden = !target;
-  if (target) fitFixBtn.textContent = `Make it ${target[1]}`;
-  fitHintEl.hidden = false;
+function lengthName(seconds: number): string {
+  if (seconds < 60) return `${seconds} s`;
+  const rest = seconds % 60;
+  return rest === 0 ? `${seconds / 60} min` : `${Math.floor(seconds / 60)} min ${rest} s`;
 }
-fitFixBtn.addEventListener("click", () => {
-  const input = form.querySelector<HTMLInputElement>(`input[name="length"][value="${fitTarget}"]`);
-  if (!input) return;
-  input.checked = true;
-  track("fit_fix", { seconds: fitTarget });
-  updateFit();
-});
-for (const input of form.querySelectorAll<HTMLInputElement>('input[name="length"]')) input.addEventListener("change", updateFit);
+
+function updateLengths() {
+  const bpm = Number.parseInt(bpmEl.value, 10);
+  const raw = instrumentalEl.checked ? 0 : singingSeconds(lyricsEl.value, Number.isFinite(bpm) ? bpm : undefined);
+  // Whole seconds under a minute, steps of five above
+  const need = raw <= 60 ? Math.ceil(raw) : Math.ceil(raw / 5) * 5;
+  const longest = LENGTHS[LENGTHS.length - 1]!;
+  // The slot that carries the floor: the longest standard length the words don't fit in
+  let floorSlot = -1;
+  if (need > LENGTHS[0]! && need < longest) {
+    if (!LENGTHS.includes(need)) LENGTHS.forEach((seconds, slot) => { if (seconds < need) floorSlot = slot; });
+  }
+  let first = 0;
+  lengthInputs.forEach((input, slot) => {
+    const standard = LENGTHS[slot]!;
+    const seconds = slot === floorSlot ? need : standard;
+    const tooShort = seconds < Math.min(need, longest);
+    input.value = String(seconds);
+    input.disabled = tooShort;
+    input.nextElementSibling!.textContent = lengthName(seconds);
+    if (tooShort) first = slot + 1;
+  });
+  const pick = Math.max(wantedLength, first);
+  lengthInputs.forEach((input, slot) => (input.checked = slot === pick));
+  if (need > longest) {
+    lengthNote.textContent = `These words need more than ${lengthName(longest)}, so some lines may get skipped. Shorter lyrics work best.`;
+  } else if (need > LENGTHS[0]!) {
+    lengthNote.textContent = `Your words need about ${lengthName(need)}, so the song can't be shorter.`;
+  }
+  lengthNote.hidden = need <= LENGTHS[0]!;
+}
+lengthInputs.forEach((input, slot) =>
+  input.addEventListener("change", () => {
+    if (input.checked) wantedLength = slot;
+  }),
+);
+bpmEl.addEventListener("input", updateLengths);
 
 // Lyrics in another alphabet are sung in a matching language unless the person
 // picked one themselves.
@@ -287,7 +301,7 @@ function matchLanguage() {
 
 function lyricsChanged() {
   matchLanguage();
-  updateFit();
+  updateLengths();
   updateFirstRunNote();
 }
 lyricsEl.addEventListener("input", autoInstrumental);
@@ -465,7 +479,7 @@ function readSettings(): SongSettings {
     style: styleEl.value,
     lyrics: lyricsEl.value,
     instrumental: instrumentalEl.checked,
-    durationSeconds: Number((form.querySelector<HTMLInputElement>('input[name="length"]:checked')?.value) ?? 60),
+    durationSeconds: chosenLength(),
     language: languageEl.value,
     bpm: Number.isFinite(bpm) ? Math.min(220, Math.max(40, bpm)) : undefined,
     keyscale: keyEl.value || undefined,

@@ -34,23 +34,39 @@ export function tidyLyrics(text: string): string {
 }
 
 const isTag = (line: string) => /^\[.*\]$/.test(line.trim());
-// Scripts written without spaces between words
-const UNSPACED = /[぀-ヿ㐀-鿿豈-﫿฀-๿]/g;
 
-/** Roughly how many seconds these lyrics take to sing at an ordinary pace. */
-export function singingSeconds(text: string): number {
+// One syllable each: kana, Chinese characters, Hangul blocks
+const SYLLABLE_CHARS = /[\u3040-\u30FF\u3400-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF]/g;
+const VOWEL_GROUPS = /[aeiouy\u00E0-\u00E6\u00E8-\u00EF\u00F2-\u00F6\u00F8-\u00FD\u00FF\u0101\u0105\u0113\u0117\u0119\u012B\u012F\u014D\u0153\u016B\u0173\u0430\u0435\u0451\u0438\u043E\u0443\u044B\u044D\u044E\u044F\u0456\u0457\u0454\u03B1\u03B5\u03B7\u03B9\u03BF\u03C5\u03C9]+/g;
+
+/** Syllables in one line of lyrics: what the singer has to fit in. */
+export function syllables(line: string): number {
+  let count = line.match(SYLLABLE_CHARS)?.length ?? 0;
+  for (const word of line.replace(SYLLABLE_CHARS, " ").toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []) {
+    if (/^\d+$/.test(word)) count += word.length;
+    else count += word.match(VOWEL_GROUPS)?.length ?? Math.max(1, Math.ceil(word.length / 3));
+  }
+  return count;
+}
+
+/**
+ * The shortest song these lyrics fit in, in seconds; 0 when there is nothing
+ * to sing. A sung line takes at least a phrase of music (about two bars) and
+ * longer when it is wordy; each new section gets a short musical break, and
+ * the song needs a little room to start and to end. Any shorter and the AI
+ * has to drop or rush lines.
+ */
+export function singingSeconds(text: string, bpm?: number): number {
   const lines = tidyLyrics(text).split("\n").filter((line) => line.trim() !== "");
   const sung = lines.filter((line) => !isTag(line));
   if (sung.length === 0) return 0;
-  let words = 0;
-  for (const line of sung) {
-    const unspaced = line.match(UNSPACED)?.length ?? 0;
-    words += unspaced / 2 + (line.replace(UNSPACED, " ").match(/[\p{L}\p{N}']+/gu)?.length ?? 0);
-  }
+  const beat = 60 / (bpm !== undefined && bpm >= 40 && bpm <= 220 ? bpm : 110);
+  // Seven beats: two bars with the last beat left to breathe
+  const phrase = Math.min(6, Math.max(2.5, beat * 7));
+  let total = 0;
+  for (const line of sung) total += Math.max(phrase, syllables(line) / 3.2 + 0.8);
   const sections = Math.max(1, lines.length - sung.length);
-  // About 2.6 words a second while singing, a breath after each line, and a
-  // little music around each section
-  return words / 2.6 + sung.length * 0.5 + sections * 2 + 4;
+  return total + (sections - 1) * 3 + 8;
 }
 
 const SCRIPTS: [RegExp, string[]][] = [
