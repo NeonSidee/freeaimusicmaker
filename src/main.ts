@@ -1500,13 +1500,20 @@ function buildSong(song: SavedSong): SongNode {
     saveFile(song.wav, `${name}.wav`);
     track("download", { format: "wav", seconds: song.durationSeconds });
   });
+  const shareButton = iconButton(SHARE_ICON, "", "Share", () => {
+    if (shareButton.disabled) return;
+    shareButton.disabled = true;
+    void shareSong(song, `${name}.mp3`).finally(() => {
+      shareButton.disabled = false;
+    });
+  });
   const againButton = iconButton(AGAIN_ICON, "", "Make another version", () =>
     startJobs([{ id: crypto.randomUUID(), settings: song.settings, seed: randomSeed(), versionLabel: "" }], "again"),
   );
   const deleteButton = iconButton(TRASH_ICON, "", "Delete", () => void deleteSong(song.id).then(() => renderSongs()));
   deleteButton.classList.add("delete");
   againButton.classList.add("push-right");
-  actions.append(mp3Button, wavButton, againButton, deleteButton);
+  actions.append(mp3Button, wavButton, shareButton, againButton, deleteButton);
 
   info.className = "song-info";
   const body = document.createElement("div");
@@ -1521,6 +1528,35 @@ function buildSong(song: SavedSong): SongNode {
 // File icons: a page with a folded corner, the format written on it
 const fileIcon = (format: string) =>
   `<svg viewBox="0 0 28 32" aria-hidden="true" class="file-icon"><path class="page" d="M5 2.5h12.5L24 9v19a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 3.5 28V4A1.5 1.5 0 0 1 5 2.5z"/><path class="fold" d="M17.5 2.5V9H24"/><rect class="tag" x="0" y="14" width="26" height="12.5" rx="2.5"/><text x="13" y="23.6" text-anchor="middle">${format}</text></svg>`;
+const SHARE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>';
+
+/** Opens the device's own share menu with the song's MP3. */
+async function shareSong(song: SavedSong, fileName: string) {
+  const text = `"${song.title}", made free at freeaimusicmaker.com`;
+  try {
+    const mp3 = await makeMp3(song);
+    const file = new File([mp3], fileName, { type: "audio/mpeg" });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: song.title, text });
+      track("share", { how: "file" });
+      return;
+    }
+    if (navigator.share) {
+      // This device can't pass files on: share the site instead
+      await navigator.share({ title: song.title, text, url: "https://freeaimusicmaker.com/" });
+      track("share", { how: "link" });
+      return;
+    }
+    // No share menu here (some desktop browsers): save the MP3 to send yourself
+    saveFile(mp3, fileName);
+    showError("This browser has no share menu, so the MP3 was downloaded for you to send.");
+    track("share", { how: "download" });
+  } catch (error) {
+    // Closing the share menu is not an error
+    if (!(error instanceof DOMException && error.name === "AbortError")) console.warn("Share failed", error);
+  }
+}
+
 const AGAIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"/></svg>';
 const TRASH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>';
 
