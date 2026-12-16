@@ -6,7 +6,7 @@ import type { WordsReply, WordsRequest } from "./words.worker";
 import type { Mp3Reply, Mp3Request } from "./mp3.worker";
 import { CACHE_NAME } from "./cache";
 import { nextExample } from "./examples";
-import { alignWords, detectLanguage, singingSeconds, type HeardWord, type Voiced } from "./lyrics";
+import { alignWords, detectLanguage, lyricParts, singingSeconds, type HeardWord, type Voiced } from "./lyrics";
 import { MODELS, PLANNER_APPROX_BYTES, PLANNER_EXTRA_BYTES, PLANNER_MARKER, SHARED_APPROX_BYTES, formatGb, type ModelId } from "./models";
 import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
 import { memoryTier, rememberTier, rendererName } from "./tier";
@@ -58,7 +58,11 @@ const NOTES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 // ---------- form setup ----------
 
 for (const [code, name] of LANGUAGES) languageEl.add(new Option(name, code));
+const noLanguage = new Option("None", "");
+noLanguage.hidden = true;
+languageEl.add(noLanguage);
 languageEl.value = "en";
+let languageShown = "en"; // what it goes back to when there are words again
 // Once someone picks a language by hand, the words no longer change it
 let languagePicked = false;
 for (const note of NOTES) {
@@ -303,6 +307,10 @@ const lyricsEmpty = () => lyricsEl.value.trim() === "";
 function syncInstrumental() {
   const on = instrumentalEl.checked;
   languageEl.disabled = on;
+  if (on) {
+    if (languageEl.value !== "") languageShown = languageEl.value;
+    languageEl.value = "";
+  } else if (languageEl.value === "") languageEl.value = languageShown;
   sheetEl.classList.toggle("is-instrumental", on && !lyricsEmpty());
 }
 function autoInstrumental() {
@@ -366,7 +374,7 @@ bpmEl.addEventListener("input", updateLengths);
 // The vocal language follows the words as they're typed (English when it
 // can't tell), until the person picks one themselves.
 function matchLanguage() {
-  if (languagePicked) return;
+  if (languagePicked || languageEl.disabled) return;
   languageEl.value = detectLanguage(lyricsEl.value) ?? "en";
 }
 languageEl.addEventListener("change", () => {
@@ -562,7 +570,7 @@ function readSettings(): SongSettings {
     lyrics: lyricsEl.value,
     instrumental: instrumentalEl.checked,
     durationSeconds: chosenLength(),
-    language: languageEl.value,
+    language: languageEl.value || "en",
     bpm: Number.isFinite(bpm) ? Math.min(220, Math.max(40, bpm)) : undefined,
     keyscale: keyEl.value || undefined,
     seed: Number.isFinite(seed) && seed >= 0 ? seed : undefined,
@@ -1214,6 +1222,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   notes.innerHTML = "<span>♪</span><span>♫</span><span>♪</span><span>♫</span><span>♪</span>";
   subline.append(meta, ticker, notes);
   let measuredWidth = -1;
+  let lyricStretches: Voiced = [];
   let shownPos = NaN;
   let lastFrame = 0;
 
@@ -1229,6 +1238,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     current = -1;
     currentLine = undefined;
     const lines = alignWords(song.settings.lyrics, song.heard ?? [], song.durationSeconds, song.voiced);
+    lyricStretches = lyricParts(song.settings.lyrics, song.heard ?? [], song.durationSeconds, song.voiced);
     const anyTimed = lines.some((line) => line.words.some((w) => w.s !== undefined));
     for (const line of lines) {
       if (line.tag !== undefined) {
@@ -1362,7 +1372,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     // Only while someone is singing: from half a second before a line to a moment after it
     // The description shows only while the song is paused or stopped
     const started = !audio.paused;
-    const parts = song.voiced;
+    const parts = lyricStretches;
     const singing =
       parts && parts.length > 0
         ? parts.some(([s, e]) => t >= s - 0.5 && t <= e + 0.6)

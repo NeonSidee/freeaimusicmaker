@@ -150,8 +150,21 @@ function sameWord(a: string, b: string): boolean {
  * words between anchors are spread over the time between them, by length. Where
  * there is no room for them (anchors almost back to back), they were not sung.
  */
-export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeconds: number, voiced?: Voiced): TimedLine[] {
-  if (!voiced || voiced.length === 0) return alignPlain(lyrics, heard, songSeconds);
+/**
+ * The stretches of singing that carry the lyrics: those where at least one
+ * lyric word was actually heard. A voice with none of the words in it is
+ * humming, ad-libs or chopped-up vocals, not a line of the song.
+ */
+export function lyricParts(lyrics: string, heard: readonly HeardWord[], songSeconds: number, voiced?: Voiced): Voiced {
+  if (!voiced || voiced.length === 0) return [];
+  const times = alignPlain(lyrics, heard, songSeconds).flatMap((line) => line.words.filter((w) => w.heard).map((w) => w.s!));
+  const withWords = voiced.filter(([s, e]) => times.some((t) => t >= s - 0.4 && t <= e + 0.4));
+  return withWords.length > 0 ? withWords : voiced;
+}
+
+export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeconds: number, allVoiced?: Voiced): TimedLine[] {
+  const voiced = lyricParts(lyrics, heard, songSeconds, allVoiced);
+  if (voiced.length === 0) return alignPlain(lyrics, heard, songSeconds);
   // Words can only be sung while someone is singing. The guessing for words
   // nobody heard is done on a clock that only runs during singing, then put
   // back on the song's clock; words that were heard keep their own times.
