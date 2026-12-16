@@ -1186,17 +1186,15 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   let failed = false;
   const el = document.createElement("div");
   el.className = "song-words";
-  // Closed: a small arrow under the line of lyrics. Open: the arrow turns into
-  // a "Lyrics" heading with an X, and the full lyrics unfold beneath it.
+  // A small arrow at the right end of the lyrics line: down to open the full
+  // lyrics, up to fold them away again
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "words-toggle";
   toggle.setAttribute("aria-expanded", "false");
   toggle.setAttribute("aria-label", "Show lyrics");
   toggle.innerHTML =
-    '<svg class="wt-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
-    '<span class="wt-label">Lyrics</span>' +
-    '<svg class="wt-close" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+    '<svg class="wt-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   const panel = document.createElement("div");
   panel.className = "words-panel";
   const panelInner = document.createElement("div");
