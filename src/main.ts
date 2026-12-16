@@ -797,6 +797,35 @@ function finishAll() {
   scheduleRelease();
 }
 
+// ---------- test tool ----------
+
+// For measuring how well songs match the "Sound" text (see lab.worker.ts).
+// Nothing on the page uses it; it loads only when called from the console.
+let labWorker: Worker | undefined;
+let labCalls = 0;
+(window as unknown as { __lab: unknown }).__lab = {
+  async score(songId: string, labels: string[]) {
+    const song = (await listSongs()).find((saved) => saved.id === songId);
+    if (!song) throw new Error("No such song");
+    const pcm = new Int16Array((await song.wav.arrayBuffer()).slice(44));
+    const mono = new Float32Array(pcm.length / 2);
+    for (let i = 0; i < mono.length; i++) mono[i] = (pcm[2 * i]! + pcm[2 * i + 1]!) / 65536;
+    labWorker ??= new Worker(new URL("./lab.worker.ts", import.meta.url), { type: "module" });
+    const id = ++labCalls;
+    const lab = labWorker;
+    return new Promise((resolve, reject) => {
+      const onMessage = (event: MessageEvent<{ id: number; scores?: number[]; error?: string }>) => {
+        if (event.data.id !== id) return;
+        lab.removeEventListener("message", onMessage);
+        if (event.data.error) reject(new Error(event.data.error));
+        else resolve(event.data.scores);
+      };
+      lab.addEventListener("message", onMessage);
+      lab.postMessage({ id, audio: mono, labels }, [mono.buffer]);
+    });
+  },
+};
+
 // ---------- phones ----------
 
 // A phone's browser tab gets little memory, so there the AI is never kept
@@ -919,6 +948,7 @@ function tuning(): Tuning {
     hostBytes: override.hostBytes ?? (!PHONE && ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 0) >= 16 ? 3e9 : 0),
     reference: override.reference ?? (!FAST_ENGINE || referenceEngineRemembered()),
     fastOff: override.fastOff,
+    guidance: override.guidance,
     simulate: override.simulate,
   };
 }

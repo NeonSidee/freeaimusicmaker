@@ -2,6 +2,7 @@
 // Runs ACE-Step on the visitor's GPU, off the main thread so the page stays responsive.
 import {
   AceStepWebGpu,
+  ApgGuidance,
   prewarmTextToMusic,
   releaseResidentCondition,
   releaseResidentDitWeights,
@@ -431,7 +432,7 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
           throw tuning.simulate === "memory" ? new Error("out of memory (simulated)") : new FastPathError("simulated");
         }
         attempts += 1;
-        await generateOnce(job, settings, seed, reference);
+        await generateOnce(job, settings, seed, reference, tuning.guidance);
         return;
       } catch (error) {
         if (job.controller.signal.aborted && !job.lost) {
@@ -475,7 +476,7 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
   }
 }
 
-async function generateOnce(job: Job, settings: SongSettings, seed: number, reference: boolean) {
+async function generateOnce(job: Job, settings: SongSettings, seed: number, reference: boolean, guidance?: number) {
   const jobId = job.id;
   post({ type: "stage", jobId, stage: "starting", completed: 0, total: 1 });
   profileSums = {};
@@ -534,6 +535,7 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, refe
     result = await ace.generate({
       ...request,
       schedule: settings.fast ? turboSchedule({ inferSteps: 4 }) : undefined,
+      ...(guidance ? { guidance: new ApgGuidance({ scale: guidance }) } : {}),
       signal: job.controller.signal,
       onProgress,
     });

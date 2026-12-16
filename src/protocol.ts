@@ -28,6 +28,8 @@ export interface Tuning {
   readonly reference?: boolean | undefined;
   /** Fast kernels to hold back, e.g. "attention,vae". For tracking down a difference. */
   readonly fastOff?: string | undefined;
+  /** Test only: push the song harder toward the "Sound" text (two passes per step). */
+  readonly guidance?: number | undefined;
   /** Pretend the first attempt failed this way, to exercise the fallbacks. */
   readonly simulate?: "memory" | "check" | undefined;
 }
