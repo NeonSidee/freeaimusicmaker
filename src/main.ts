@@ -247,14 +247,19 @@ async function checkSetup() {
 function updateFirstRunNote() {
   const need = setupNeeds(selectedModel(), planWanted());
   firstRunEl.hidden = need.total === 0 || Boolean(activeJob);
-  let text = "";
-  if (need.main > 0 && need.planner > 0) {
-    text = `The first song needs a one-time download (about ${formatGb(need.main)}), so it takes a few extra minutes. "${PLAN_NAME}" is on, which adds about ${formatGb(need.planner)} more (${formatGb(need.total)} in total), and songs with it take a few times longer to make. After that, songs start straight away.`;
-  } else if (need.main > 0) {
-    text = `The first song needs a one-time download (about ${formatGb(need.main)}), so it takes a few extra minutes. After that, songs start straight away.`;
-  } else if (need.planner > 0) {
-    text = `"${PLAN_NAME}" needs an additional one-time download (about ${formatGb(need.planner)}), and songs with it take a few times longer to make.`;
+  // Rounded first, so the parts add up to the total shown
+  const gb = (bytes: number) => Math.round(bytes / 1e8) / 10;
+  const main = gb(need.main), extra = gb(need.planner);
+  const lines: string[] = [];
+  if (need.main > 0) lines.push(`The first song needs a one-time download (about ${main.toFixed(1)} GB), so it takes a few extra minutes. After that, songs start straight away.`);
+  if (need.planner > 0) {
+    lines.push(
+      need.main > 0
+        ? `"${PLAN_NAME}" is on, which adds about ${extra.toFixed(1)} GB more (${(main + extra).toFixed(1)} GB in total), and songs with it take a few times longer to make.`
+        : `"${PLAN_NAME}" needs an additional one-time download (about ${extra.toFixed(1)} GB), and songs with it take a few times longer to make.`,
+    );
   }
+  const text = lines.join("\n");
   firstRunEl.textContent = text;
 }
 modelOptions.addEventListener("change", updateFirstRunNote);

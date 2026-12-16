@@ -2022,3 +2022,7 @@ input[type="range"]::-moz-range-thumb {
 @media (prefers-reduced-motion: reduce) {
   .tword { transition: none; }
 }
+
+#first-run {
+  white-space: pre-line;
+}
