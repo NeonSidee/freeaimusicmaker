@@ -65,6 +65,12 @@ export async function attachMp3(id: string, mp3: Blob): Promise<void> {
   }
 }
 
+/** Give a saved song a new name. */
+export async function renameSong(id: string, title: string): Promise<void> {
+  const song = await run<SavedSong | undefined>("readonly", (s) => s.get(id) as IDBRequest<SavedSong | undefined>);
+  if (song) await run("readwrite", (s) => s.put({ ...song, title }));
+}
+
 /** Add the heard words to a saved song. */
 export async function attachHeard(id: string, heard: readonly HeardWord[]): Promise<void> {
   try {

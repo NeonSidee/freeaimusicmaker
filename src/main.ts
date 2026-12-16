@@ -1,7 +1,7 @@
 import "@fontsource-variable/bricolage-grotesque/opsz.css";
 import "@fontsource-variable/instrument-sans";
 import { inspectWebGpuSupport } from "@zeon.net/ace-step-webgpu";
-import { attachHeard, attachMp3, deleteSong, listSongs, saveSong, titleFor, type SavedSong } from "./history";
+import { attachHeard, attachMp3, deleteSong, listSongs, renameSong, saveSong, titleFor, type SavedSong } from "./history";
 import type { WordsReply, WordsRequest } from "./words.worker";
 import type { Mp3Reply, Mp3Request } from "./mp3.worker";
 import { CACHE_NAME } from "./cache";
@@ -1038,6 +1038,8 @@ window.addEventListener("beforeunload", (event) => {
 // ---------- song list ----------
 
 interface SongNode {
+  title: HTMLSpanElement;
+  setNumber(n: number | undefined): void;
   li: HTMLLIElement;
   audio: HTMLAudioElement;
   urls: string[];
@@ -1465,7 +1467,15 @@ function buildSong(song: SavedSong): SongNode {
 
   const info = document.createElement("div");
   const title = document.createElement("h3");
-  title.textContent = song.title;
+  // The name, and a grey "#2" when other songs share it
+  const titleText = document.createElement("span");
+  titleText.className = "title-text";
+  titleText.textContent = song.title;
+  const titleNum = document.createElement("span");
+  titleNum.className = "title-num";
+  title.append(titleText, titleNum);
+  title.title = "Double-click to rename";
+  title.addEventListener("dblclick", () => startRename(song.id, titleText));
   const meta = document.createElement("p");
   meta.className = "meta";
   const style = song.settings.style.trim() || (song.settings.instrumental ? "Instrumental" : "Pop");
@@ -1478,13 +1488,13 @@ function buildSong(song: SavedSong): SongNode {
 
   const actions = document.createElement("div");
   actions.className = "actions";
-  const name = `${slug(song.title)}-${song.seed}`;
+  const fileBase = () => `${slug(titleText.textContent || song.title)}-${song.seed}`;
   const mp3Button = iconButton(fileIcon("MP3"), "", "Download MP3", () => {
     if (mp3Button.disabled) return;
     mp3Button.disabled = true;
     makeMp3(song)
       .then((mp3) => {
-        saveFile(mp3, `${name}.mp3`);
+        saveFile(mp3, `${fileBase()}.mp3`);
         track("download", { format: "mp3", seconds: song.durationSeconds });
       })
       .catch(() => showError("The MP3 couldn't be made. The WAV download still works."))
@@ -1493,13 +1503,13 @@ function buildSong(song: SavedSong): SongNode {
       });
   });
   const wavButton = iconButton(fileIcon("WAV"), "", "Download WAV (best quality)", () => {
-    saveFile(song.wav, `${name}.wav`);
+    saveFile(song.wav, `${fileBase()}.wav`);
     track("download", { format: "wav", seconds: song.durationSeconds });
   });
   const shareButton = iconButton(SHARE_ICON, "", "Share", () => {
     if (shareButton.disabled) return;
     shareButton.disabled = true;
-    void shareSong(song, `${name}.mp3`).finally(() => {
+    void shareSong(song, `${fileBase()}.mp3`).finally(() => {
       shareButton.disabled = false;
     });
   });
@@ -1518,7 +1528,57 @@ function buildSong(song: SavedSong): SongNode {
   const words = sungLyrics(song) ? wordsBlock(song, audio, meta) : undefined;
   if (words) body.append(words.el);
   li.append(body, actions);
-  return { li, audio, urls: [wavUrl], words };
+  return {
+    li,
+    audio,
+    urls: [wavUrl],
+    words,
+    title: titleText,
+    setNumber(n) {
+      titleNum.textContent = n ? ` #${n}` : "";
+    },
+  };
+}
+
+/** Edit a song's name in place: Enter or clicking away saves, Escape cancels. */
+function startRename(id: string, el: HTMLElement) {
+  if (el.isContentEditable) return;
+  const before = el.textContent ?? "";
+  el.contentEditable = "plaintext-only";
+  el.classList.add("renaming");
+  el.focus();
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const selection = getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  const finish = (save: boolean) => {
+    el.removeEventListener("keydown", onKey);
+    el.removeEventListener("blur", onBlur);
+    el.contentEditable = "false";
+    el.classList.remove("renaming");
+    const next = (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!save || next === "" || next === before) {
+      el.textContent = before;
+      return;
+    }
+    el.textContent = next;
+    track("rename");
+    void renameSong(id, next).then(() => renderSongs());
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finish(true);
+      el.blur();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      finish(false);
+    }
+  };
+  const onBlur = () => finish(true);
+  el.addEventListener("keydown", onKey);
+  el.addEventListener("blur", onBlur);
 }
 
 // File icons: a page with a folded corner, the format written on it
@@ -1603,6 +1663,10 @@ async function renderSongs(freshId?: string) {
     songNodes.delete(id);
   }
 
+  // Songs with the same name are told apart by number, oldest first
+  const byName = new Map<string, SavedSong[]>();
+  for (const song of [...songs].reverse()) byName.set(song.title, [...(byName.get(song.title) ?? []), song]);
+
   let previous: Element | null = null;
   let index = 0;
   for (const song of songs) {
@@ -1612,6 +1676,8 @@ async function renderSongs(freshId?: string) {
       songNodes.set(song.id, node);
     }
     node.li.className = song.id === freshId ? "song fresh" : "song";
+    const same = byName.get(song.title) ?? [];
+    node.setNumber(same.length > 1 ? same.indexOf(song) + 1 : undefined);
     node.li.hidden = index >= visibleSongs;
     index += 1;
     const expected: Element | null = previous ? previous.nextElementSibling : songList.firstElementChild;

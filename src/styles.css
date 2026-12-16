@@ -2175,3 +2175,17 @@ input[type="range"]::-moz-range-thumb {
   height: 28px;
   stroke-width: 1.8;
 }
+
+/* Song names: a grey number when several share a name; double-click to rename */
+.song h3 {
+  cursor: text;
+}
+.title-num {
+  color: var(--muted);
+  font-weight: 500;
+}
+.title-text.renaming {
+  outline: none;
+  border-bottom: 2px solid var(--brand);
+  padding: 0 2px;
+}
