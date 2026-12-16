@@ -2062,25 +2062,33 @@ input[type="range"]::-moz-range-thumb {
 .cancel-x {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   margin: 8px 0 0 auto;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: color-mix(in srgb, #ef4444 14%, transparent);
-  color: #ef5350;
+  /* Solid red with a white cross: reads by brightness, not only by colour */
+  background: #d92d2d;
+  color: #fff;
   cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: background-color 120ms, transform 120ms;
 }
 .cancel-x:hover {
-  background: color-mix(in srgb, #ef4444 26%, transparent);
+  background: #b91c1c;
+  transform: scale(1.06);
+}
+.cancel-x:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 .cancel-x svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.6;
+  stroke-width: 3;
   stroke-linecap: round;
 }
 
