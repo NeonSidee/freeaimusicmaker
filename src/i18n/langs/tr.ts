@@ -173,6 +173,7 @@ export const strings: string[] = [
   "Korece",
   "Çince (Mandarin)",
   "Yok",
+  "Bu bilgisayarda tarayıcının kullanabileceği bir ekran kartı yok. Bu genellikle sanal veya uzak bir bilgisayar olduğu anlamına gelir. Bu sayfayı ekran kartı olan bir bilgisayarda açın.",
 ];
 
 export const patterns: string[] = [

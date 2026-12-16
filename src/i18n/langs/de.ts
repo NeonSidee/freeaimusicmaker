@@ -172,7 +172,8 @@ export const strings: string[] = [
   "Japanisch",
   "Koreanisch",
   "Chinesisch (Mandarin)",
-  "Keine"
+  "Keine",
+  "Dieser Computer hat keine Grafikkarte, die der Browser nutzen kann. Meist ist es ein virtueller oder entfernter Computer. Öffne diese Seite auf einem Computer mit Grafikkarte.",
 ];
 
 export const patterns: string[] = [

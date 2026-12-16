@@ -172,7 +172,8 @@ export const strings: string[] = [
   "Japonais",
   "Coréen",
   "Chinois (mandarin)",
-  "Aucune"
+  "Aucune",
+  "Cet ordinateur n'a pas de carte graphique utilisable par le navigateur. C'est généralement un ordinateur virtuel ou distant. Ouvrez cette page sur un ordinateur doté d'une carte graphique.",
 ];
 
 export const patterns: string[] = [

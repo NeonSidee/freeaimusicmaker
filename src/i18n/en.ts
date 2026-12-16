@@ -174,7 +174,8 @@ export const EN: string[] = [
   "Japanese",
   "Korean",
   "Chinese (Mandarin)",
-  "None"
+  "None",
+  "This computer has no graphics card the browser can use. That usually means it's a virtual or remote computer. Open this page on a computer with a graphics card.",
 ];
 
 /** Text with numbers in it, matched in this order. */

@@ -173,6 +173,7 @@ export const strings: string[] = [
   "Koreaans",
   "Chinees (Mandarijn)",
   "Geen",
+  "Deze computer heeft geen grafische kaart die de browser kan gebruiken. Meestal is het een virtuele of externe computer. Open deze pagina op een computer met een grafische kaart.",
 ];
 
 export const patterns: string[] = [

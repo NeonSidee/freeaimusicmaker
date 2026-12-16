@@ -172,7 +172,8 @@ export const strings: string[] = [
   "Japonés",
   "Coreano",
   "Chino (mandarín)",
-  "Ninguno"
+  "Ninguno",
+  "Este ordenador no tiene una tarjeta gráfica que el navegador pueda usar. Suele significar que es un ordenador virtual o remoto. Abre esta página en un ordenador con tarjeta gráfica.",
 ];
 
 export const patterns: string[] = [

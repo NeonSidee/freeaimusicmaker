@@ -512,6 +512,22 @@ function visitsOf(list: Row[]): Visit[] {
   return visits;
 }
 
+// Cloud servers, software graphics and iPhones without any web graphics are link checkers and bots
+function isBotVisit(visit: Visit) {
+  return visit.events.some((e) => {
+    let p: Record<string, unknown> = {};
+    try {
+      p = e.props ? JSON.parse(String(e.props)) : {};
+    } catch {
+      /* ignore */
+    }
+    if (p.dc || p.soft) return true;
+    if (/SwiftShader|llvmpipe|Basic Render Driver|softpipe/i.test(String(p.renderer ?? ""))) return true;
+    return e.type === "gpu" && p.ok === false && p.webgl === false && (e.os === "iOS" || e.os === "Linux");
+  });
+}
+let showBots = false;
+
 function visitCard(visit: Visit, filterable: boolean) {
   const r = visit.first;
   const li = document.createElement("li");
@@ -575,7 +591,25 @@ async function feed(reset: boolean) {
     eventFilter = { ...eventFilter, visitor: undefined };
     void feed(true);
   });
-  el.replaceChildren(...visitsOf(shown).map((visit) => visitCard(visit, true)));
+  const all = visitsOf(shown);
+  const bots = all.filter(isBotVisit);
+  const people = showBots ? all : all.filter((v) => !bots.includes(v));
+  const cards = people.map((visit) => {
+    const li = visitCard(visit, true);
+    if (bots.includes(visit)) li.classList.add("bot");
+    return li;
+  });
+  if (bots.length) {
+    const toggle = document.createElement("li");
+    toggle.className = "empty";
+    toggle.innerHTML = `${bots.length} likely bot visit${bots.length === 1 ? "" : "s"} ${showBots ? "shown (faded)" : "hidden"} · <button class="link" id="toggle-bots">${showBots ? "hide them" : "show them"}</button>`;
+    toggle.querySelector("button")!.addEventListener("click", () => {
+      showBots = !showBots;
+      void feed(true);
+    });
+    cards.push(toggle);
+  }
+  el.replaceChildren(...cards);
   if (list.length) oldest = num(list[list.length - 1]!.ts);
   document.getElementById("more")!.hidden = list.length < 100;
   if (!shown.length) el.innerHTML = `<li class="empty">Nothing yet. Visits show up here as they happen.</li>`;

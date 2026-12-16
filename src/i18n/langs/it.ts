@@ -173,6 +173,7 @@ export const strings: string[] = [
   "Coreano",
   "Cinese (mandarino)",
   "Nessuna",
+  "Questo computer non ha una scheda grafica utilizzabile dal browser. Di solito significa che è un computer virtuale o remoto. Apri questa pagina su un computer con scheda grafica.",
 ];
 
 export const patterns: string[] = [

@@ -173,6 +173,7 @@ export const strings: string[] = [
   "Koreański",
   "Chiński (mandaryński)",
   "Brak",
+  "Ten komputer nie ma karty graficznej, z której może korzystać przeglądarka. Zwykle oznacza to komputer wirtualny lub zdalny. Otwórz tę stronę na komputerze z kartą graficzną.",
 ];
 
 export const patterns: string[] = [

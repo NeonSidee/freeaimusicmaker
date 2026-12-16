@@ -173,6 +173,7 @@ export const strings: string[] = [
   "韩语",
   "中文（普通话）",
   "无",
+  "这台电脑没有浏览器可以使用的显卡。这通常说明它是虚拟电脑或远程电脑。请在有显卡的电脑上打开此页面。",
 ];
 
 export const patterns: string[] = [

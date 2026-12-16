@@ -515,7 +515,11 @@ async function checkGpu() {
           return false;
         }
       })();
-      const message = mobile
+      // A software stand-in for graphics (no real card): a virtual or remote computer, or a bot
+      const softGpu = /SwiftShader|llvmpipe|Basic Render Driver|softpipe/i.test(rendererName() || "");
+      const message = softGpu && !mobile
+        ? "This computer has no graphics card the browser can use. That usually means it's a virtual or remote computer. Open this page on a computer with a graphics card."
+        : mobile
         ? "This phone can't make songs here yet. Update its browser, or open this page on a computer."
         : !noGraphics
         ? "This computer's graphics card is too old to make songs here. A computer with a newer graphics card will work."
@@ -527,10 +531,13 @@ async function checkGpu() {
       showError(message, `${reasons} ${report.adapter?.label ?? ""} ${ua}`);
       track("gpu", {
         ok: false,
-        reason: mobile
+        reason: softGpu
+          ? "No real graphics card (virtual computer or bot)"
+          : mobile
           ? noGraphics ? "Phone browser has no WebGPU" : "Phone graphics too weak"
           : noGraphics ? (chromium ? (webgl ? "Graphics card not supported by browser" : "Graphics acceleration off") : "No adapter") : "Card too old",
         webgl,
+        soft: softGpu || undefined,
         detail: reasons.slice(0, 200),
         vendor: report.adapter?.vendor || undefined,
         renderer: rendererName() || undefined,

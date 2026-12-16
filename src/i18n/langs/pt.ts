@@ -172,7 +172,8 @@ export const strings: string[] = [
   "Japonês",
   "Coreano",
   "Chinês (mandarim)",
-  "Nenhum"
+  "Nenhum",
+  "Este computador não tem uma placa de vídeo que o navegador possa usar. Isso geralmente significa que é um computador virtual ou remoto. Abra esta página em um computador com placa de vídeo.",
 ];
 
 export const patterns: string[] = [

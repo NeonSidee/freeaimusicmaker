@@ -173,6 +173,7 @@ export const strings: string[] = [
   "Korea",
   "Mandarin",
   "Tidak ada",
+  "Komputer ini tidak punya kartu grafis yang bisa dipakai browser. Biasanya ini berarti komputer virtual atau jarak jauh. Buka halaman ini di komputer yang punya kartu grafis.",
 ];
 
 export const patterns: string[] = [

@@ -10,6 +10,8 @@ const TYPES = new Set([
   "crumb", "crash",
 ]);
 
+const HOSTING = /amazon|aws|google cloud|google llc|microsoft|azure|ovh|digitalocean|hetzner|linode|akamai|oracle|alibaba|tencent|vultr|choopa|leaseweb|m247|datacamp|contabo|scaleway|online s\.a\.s|hostinger|cdn77|zenlayer|packet|equinix|ionos|kamatera|psychz|colocrossing|quadranet|servers\.com|g-core|gcore|cloudflare|fastly|hivelocity|latitude/i;
+
 function cleanProps(input: unknown): string | null {
   if (!input || typeof input !== "object") return null;
   const out: Record<string, string | number | boolean> = {};
@@ -52,9 +54,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
     const salt = await secret(env, "visitor_salt");
     const ip = request.headers.get("cf-connecting-ip") ?? "";
     const visitor = (await sha256Hex(`${salt}|${ip}|${ua}`)).slice(0, 16);
-    const cf = (request as unknown as { cf?: { country?: string; city?: string } }).cf ?? {};
+    const cf = (request as unknown as { cf?: { country?: string; city?: string; asOrganization?: string } }).cf ?? {};
     const { browser: uaBrowser, os, device } = readUserAgent(ua);
-    const props = cleanProps(body.p);
+    let props = cleanProps(body.p);
+    // Visits from cloud servers are almost always bots and link checkers, not people
+    if (cf.asOrganization && HOSTING.test(cf.asOrganization)) {
+      const p = props ? JSON.parse(props) : {};
+      p.dc = cf.asOrganization.slice(0, 60);
+      props = JSON.stringify(p);
+    }
     // Brave looks like Chrome from the outside; the page tells us
     const browser = props && JSON.parse(props).brave === true ? "Brave" : uaBrowser;
     let referrer: string | null = null;

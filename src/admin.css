@@ -795,3 +795,5 @@ tr:last-child td {
   border-style: dashed;
   color: var(--muted);
 }
+
+.visit.bot { opacity: 0.45; }
