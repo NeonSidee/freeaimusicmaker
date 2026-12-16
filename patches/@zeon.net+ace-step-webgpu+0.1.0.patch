@@ -1141,6 +1141,32 @@ index 0000000..4479933
 +    }
 +    return prepareLinear(cache, buffers, shape, useBias);
 +}
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/rmsnorm.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/rmsnorm.js
+index 86562c0..731a0d9 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/rmsnorm.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/rmsnorm.js
+@@ -37,9 +37,11 @@ var<workgroup> partial: array<f32, ${RMSNORM_WORKGROUP_SIZE}u>;
+ @compute @workgroup_size(${RMSNORM_WORKGROUP_SIZE})
+ fn main(
+   @builtin(workgroup_id) group_id: vec3<u32>,
++  @builtin(num_workgroups) groups: vec3<u32>,
+   @builtin(local_invocation_id) local_id: vec3<u32>,
+ ) {
+-  let row = group_id.x;
++  // Rows past one dimension's limit wrap onto the next line of groups.
++  let row = group_id.x + group_id.y * groups.x;
+   let lane = local_id.x;
+   let width = params.cols;
+   let base = row * width;
+@@ -94,7 +96,7 @@ export function prepareRmsNorm(cache, buffers, shape, eps) {
+                 { binding: 3, resource: { buffer: uniform } },
+             ],
+         }),
+-        workgroups: [shape.rows, 1, 1],
++        workgroups: shape.rows <= 65535 ? [shape.rows, 1, 1] : [65535, Math.ceil(shape.rows / 65535), 1],
+         owned: [uniform],
+     };
+ }
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/vae-fast.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/kernels/vae-fast.js
 new file mode 100644
 index 0000000..0801ea2
