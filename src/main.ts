@@ -16,6 +16,8 @@ import { track } from "./track";
 // Phones and tablets get a lighter way of working (see "phones" further down)
 const PHONE = isPhone();
 const PHONE_MAX_SECONDS = 120;
+// Measured: Whisper encoder 425 MB + decoder 334 MB + tokenizer, and the voice separator 181 MB
+const WORDS_BYTES = 0.942e9;
 document.documentElement.classList.toggle("is-phone", PHONE);
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -268,7 +270,7 @@ function updateFirstRunNote() {
   // Rounded first, so the parts add up to the total shown
   const gb = (bytes: number) => Math.round(bytes / 1e8) / 10;
   // The words that light up as they're sung come with the first download
-  const words = PHONE || localStorage.getItem("songgen:wordsReady") === "1" ? 0 : 0.94e9;
+  const words = PHONE || localStorage.getItem("songgen:wordsReady") === "1" ? 0 : WORDS_BYTES;
   const main = gb(need.main + (need.main > 0 ? words : 0)), extra = gb(need.planner);
   const lines: string[] = [];
   if (need.main > 0 && PHONE) lines.push(`The first song needs a one-time download (about ${main.toFixed(1)} GB), so use Wi-Fi.`, "On a phone a song takes a few minutes. Keep this page open.");

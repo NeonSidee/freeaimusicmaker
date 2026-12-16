@@ -16,7 +16,7 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     id: "standard",
     name: "Standard",
     detail: "Fast, and works on most gaming laptops and newer Macs.",
-    approxBytes: 5.04e9,
+    approxBytes: 5.072e9, // measured: 1.103 GB shared + 3.969 GB of the music model actually read
   },
   hq: {
     id: "hq",
@@ -32,16 +32,16 @@ export const XL_TURBO_REPO = "ACE-Step/acestep-v15-xl-turbo";
 export const XL_TURBO_REVISION = "d4a0b288b83ebb7e25a8c0b32c573c22e134e8ee";
 
 /** The pieces every quality level uses (the text reader and the audio renderer). */
-export const SHARED_APPROX_BYTES = 1.066e9;
+export const SHARED_APPROX_BYTES = 1.103e9; // measured: text reader 934 MB + audio decoder 169 MB
 
 /** The lyrics helper: a small planning model, downloaded only when the option is on. */
 export const PLANNER_REPO = "ACE-Step/acestep-5Hz-lm-0.6B";
 export const PLANNER_REVISION = "148d8ea0225bdab342ee1ae3a354275ccd60ca80";
 /** Appears in the name of every saved file of the helper. */
 export const PLANNER_MARKER = "acestep-5Hz-lm-0.6B";
-export const PLANNER_APPROX_BYTES = 1.33e9;
+export const PLANNER_APPROX_BYTES = 1.326e9; // measured
 /** Planned songs also read a part of the music model that plain songs leave alone. */
-export const PLANNER_EXTRA_BYTES = 0.2e9;
+export const PLANNER_EXTRA_BYTES = 0.21e9; // the sketch decoder inside the music model (detokenizer), measured
 
 export function formatGb(bytes: number): string {
   return `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1)} GB`;
