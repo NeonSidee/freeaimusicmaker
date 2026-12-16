@@ -1354,12 +1354,13 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     const a = k >= 0 ? timed[k] : undefined;
     const b = timed[k + 1];
     // Only while someone is singing: from half a second before a line to a moment after it
-    const started = !audio.paused || audio.currentTime > 0.05;
+    // The description shows only while the song is paused or stopped
+    const started = !audio.paused;
     const singing = (a !== undefined && t < a.e + 1.2) || (b !== undefined && b.s - t < 0.5);
     const show = timed.length > 0 && started && singing;
     if (subline.classList.contains("lyrics-on") !== show) shownPos = NaN; // arrive in place
     subline.classList.toggle("lyrics-on", show);
-    subline.classList.toggle("break-on", timed.length > 0 && started && !singing && a !== undefined && b !== undefined);
+    subline.classList.toggle("break-on", timed.length > 0 && started && !singing);
     if (!show) return;
     const width = ticker.clientWidth;
     if (width !== measuredWidth) {
