@@ -2062,32 +2062,32 @@ input[type="range"]::-moz-range-thumb {
 .cancel-x {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   margin: 8px 0 0 auto;
   padding: 0;
-  border: 0;
+  /* Soft red circle with a crisp edge, so it doesn't look blurred */
+  border: 1px solid rgba(248, 113, 113, 0.4);
   border-radius: 50%;
-  /* Minimal: just a red cross, light enough to stand out on the dark card */
-  background: transparent;
-  color: #f87171;
+  background: rgba(239, 68, 68, 0.12);
+  color: #ff7b7b;
   cursor: pointer;
-  transition: color 120ms, background-color 120ms;
+  transition: background-color 120ms, border-color 120ms;
 }
 .cancel-x:hover {
-  color: #fca5a5;
-  background: color-mix(in srgb, #ef4444 14%, transparent);
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.65);
 }
 .cancel-x:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 .cancel-x svg {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.4;
+  stroke-width: 2.8;
   stroke-linecap: round;
 }
 
