@@ -133,10 +133,10 @@ const MARGIN = 2.5; // in the overlap, each window keeps its own half
  * and stamps a run of words with one and the same time (the end of what it
  * heard); those words are flagged so they can be listened to again.
  */
-async function hear(audio: Float32Array, from: number, to: number, language: string): Promise<{ words: HeardWord[]; lost: boolean }> {
+async function hear(audio: Float32Array, from: number, to: number, language: string): Promise<{ words: HeardWord[]; junk: HeardWord[]; lost: boolean }> {
   const asr = await load();
   const slice = audio.subarray(Math.floor(from * RATE), Math.min(audio.length, Math.floor(to * RATE)));
-  if (slice.length < RATE * 0.6) return { words: [], lost: false };
+  if (slice.length < RATE * 0.6) return { words: [], junk: [], lost: false };
   const length = slice.length / RATE;
   const out = (await asr(slice, {
     language,
@@ -156,13 +156,13 @@ async function hear(audio: Float32Array, from: number, to: number, language: str
     return run >= 3;
   });
   const words: HeardWord[] = [];
+  const junk: HeardWord[] = [];
   chunks.forEach((chunk, i) => {
-    if (bad[i]) return;
     const s = from + chunk.timestamp[0];
     const e = from + (chunk.timestamp[1] ?? chunk.timestamp[0] + 0.3);
-    words.push({ t: chunk.text.trim(), s: Math.round(s * 100) / 100, e: Math.round(e * 100) / 100 });
+    (bad[i] ? junk : words).push({ t: chunk.text.trim(), s: Math.round(s * 100) / 100, e: Math.round(e * 100) / 100 });
   });
-  return { words, lost: bad.filter(Boolean).length >= 2 };
+  return { words, junk, lost: junk.length >= 2 };
 }
 
 async function listen(audio: Float32Array, language: string, voiced: Voiced): Promise<HeardWord[]> {
@@ -179,6 +179,7 @@ async function listen(audio: Float32Array, language: string, voiced: Voiced): Pr
     if (!first.lost) continue;
     // It lost its place part-way: listen again to each stretch of singing after
     // the last word it placed, one stretch at a time, which it follows far better
+    let found = 0;
     let done = first.words.reduce((latest, w) => Math.max(latest, w.e), keepFrom);
     for (const [vs, ve] of voiced) {
       if (ve <= done + 0.3 || vs >= Math.min(end, keepTo)) continue;
@@ -187,8 +188,12 @@ async function listen(audio: Float32Array, language: string, voiced: Voiced): Pr
       const again = await hear(audio, from, to, language);
       const fresh = again.words.filter((w) => w.s >= done - 0.05 && w.s < keepTo);
       words.push(...fresh);
+      found += fresh.length;
       done = Math.max(done, to - 0.4, ...fresh.map((w) => w.e));
     }
+    // Still no times for them: keep the words as heard, so the page knows they
+    // were sung and shares the remaining singing out between them
+    if (found === 0) words.push(...first.junk.map((w) => ({ ...w, s: Math.round(seconds * 100) / 100, e: Math.round(seconds * 100) / 100 })));
   }
   return words.sort((x, y) => x.s - y.s);
 }

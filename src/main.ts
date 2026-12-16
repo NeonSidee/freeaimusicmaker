@@ -1295,7 +1295,7 @@ const WORDS_KEY = "songgen:wordsReady"; // set once the word follower is saved
 const WORDS_CACHE = "transformers-cache";
 // 2: the voice is separated first, and the full mix is tried when that hears too little
 // 3: listens again where the model lost its place and stamped words with junk times
-const WORDS_VERSION = 3;
+const WORDS_VERSION = 4;
 
 // Part of the one-time download: every song with words gets them lit up
 const wordsEnabled = true;

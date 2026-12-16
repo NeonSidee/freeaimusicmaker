@@ -208,7 +208,10 @@ export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeco
     }
     return voiced[voiced.length - 1]![1];
   };
-  const lines = alignPlain(lyrics, heard.map((h) => ({ t: h.t, s: toSung(h.s), e: Math.max(toSung(h.e), toSung(h.s) + 0.05) })), toSung(songSeconds));
+  // The model heard words but lost track of when: they were sung, so they get the singing that is left
+  const good = soundTimes(heard, songSeconds);
+  const lost = heard.length - good.length >= 3;
+  const lines = alignPlain(lyrics, good.map((h) => ({ t: h.t, s: toSung(h.s), e: Math.max(toSung(h.e), toSung(h.s) + 0.05) })), toSung(songSeconds), lost);
   const exact = alignPlain(lyrics, heard, songSeconds);
   lines.forEach((line, l) =>
     line.words.forEach((word, w) => {
@@ -225,7 +228,7 @@ export function alignWords(lyrics: string, heard: readonly HeardWord[], songSeco
   return lines;
 }
 
-function alignPlain(lyrics: string, heard: readonly HeardWord[], songSeconds: number): TimedLine[] {
+function alignPlain(lyrics: string, heard: readonly HeardWord[], songSeconds: number, fullTail = false): TimedLine[] {
   const lines: TimedLine[] = [];
   for (const raw of tidyLyrics(lyrics).split("\n")) {
     const line = raw.trim();
@@ -351,7 +354,9 @@ function alignPlain(lyrics: string, heard: readonly HeardWord[], songSeconds: nu
   while (lineEnd + 1 < n && flat[lineEnd + 1]!.line === flat[last]!.line) lineEnd++;
   const end = Math.max(flat[last]!.word.e!, songSeconds);
   const tail = after(last + 1, lineEnd, flat[last]!.word.e!, end);
-  if (lineEnd + 1 < n) spreadLines(lineEnd + 1, n - 1, tail, Math.min(end, tail + (n - 1 - lineEnd) * 0.5));
+  // Usually the rest is sung briskly right after. But when the words were heard and
+  // only their times were lost, they fill the singing that is left.
+  if (lineEnd + 1 < n) spreadLines(lineEnd + 1, n - 1, tail, fullTail ? end : Math.min(end, tail + (n - 1 - lineEnd) * 0.5));
   return lines;
 }
 
