@@ -57,12 +57,10 @@ const NOTES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 
 // ---------- form setup ----------
 
-// "Auto" goes by the words themselves; English when they don't say
-const autoOption = new Option("Auto (English)", "auto");
-languageEl.add(autoOption);
 for (const [code, name] of LANGUAGES) languageEl.add(new Option(name, code));
-languageEl.value = "auto";
-let detectedLanguage = "en";
+languageEl.value = "en";
+// Once someone picks a language by hand, the words no longer change it
+let languagePicked = false;
 for (const note of NOTES) {
   keyEl.add(new Option(`${note} major`, `${note} major`));
   keyEl.add(new Option(`${note} minor`, `${note} minor`));
@@ -365,17 +363,15 @@ lengthInputs.forEach((input, slot) =>
 );
 bpmEl.addEventListener("input", updateLengths);
 
-// Lyrics in another alphabet are sung in a matching language unless the person
-// picked one themselves.
+// The vocal language follows the words as they're typed (English when it
+// can't tell), until the person picks one themselves.
 function matchLanguage() {
-  detectedLanguage = detectLanguage(lyricsEl.value) ?? "en";
-  autoOption.text = `Auto (${LANGUAGES.find(([code]) => code === detectedLanguage)?.[1] ?? "English"})`;
-  // "Auto (English)" already stands for English: don't list it twice
-  for (const option of languageEl.options) {
-    if (option !== autoOption) option.hidden = option.value === detectedLanguage && !option.selected;
-  }
+  if (languagePicked) return;
+  languageEl.value = detectLanguage(lyricsEl.value) ?? "en";
 }
-languageEl.addEventListener("change", matchLanguage);
+languageEl.addEventListener("change", () => {
+  languagePicked = true;
+});
 
 function lyricsChanged() {
   updatePlanHint();
@@ -566,7 +562,7 @@ function readSettings(): SongSettings {
     lyrics: lyricsEl.value,
     instrumental: instrumentalEl.checked,
     durationSeconds: chosenLength(),
-    language: languageEl.value === "auto" ? detectedLanguage : languageEl.value,
+    language: languageEl.value,
     bpm: Number.isFinite(bpm) ? Math.min(220, Math.max(40, bpm)) : undefined,
     keyscale: keyEl.value || undefined,
     seed: Number.isFinite(seed) && seed >= 0 ? seed : undefined,
