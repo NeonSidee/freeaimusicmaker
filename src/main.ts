@@ -1004,11 +1004,7 @@ function renderDownload() {
   const percent = Math.min(99, Math.floor((have / approx) * 100));
   setupEl.hidden = false;
   setupFill.style.width = `${percent}%`;
-  const what = setupOnlyPlanner
-    ? `One-time extra download for "${PLAN_NAME}"`
-    : activeJob.settings.plan && saved.planner < PART_BYTES.planner * 0.97
-      ? `One-time download, with the extra part for "${PLAN_NAME}"`
-      : "One-time download";
+  const what = "One-time download";
   downloadEl.textContent = `${what}: ${percent}% (${formatGb(have)} of about ${formatGb(approx)}). Keep this tab open.`;
 }
 
