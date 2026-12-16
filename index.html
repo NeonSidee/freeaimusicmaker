@@ -262,6 +262,10 @@
             <button type="button" class="example-btn" id="surprise">✨ Try an example</button>
           </div>
         </div>
+        <p class="fit-hint small" id="fit-hint" hidden>
+          <span id="fit-text"></span>
+          <button type="button" class="link-btn" id="fit-fix"></button>
+        </p>
 
         <div class="field">
           <label for="style"><span class="step-num" aria-hidden="true">2</span>Pick a style</label>
@@ -313,6 +317,13 @@
         <details class="more">
           <summary>More options</summary>
           <div class="more-body">
+            <label class="toggle plan-toggle">
+              <input type="checkbox" id="plan" name="plan" role="switch" aria-describedby="plan-hint" />
+              <span class="toggle-text">
+                <span class="toggle-title">Stick to my lyrics</span>
+                <span class="toggle-hint" id="plan-hint"></span>
+              </span>
+            </label>
             <div class="row">
               <div class="field">
                 <label for="bpm">Tempo (BPM)</label>

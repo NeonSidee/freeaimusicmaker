@@ -1191,6 +1191,86 @@ index 0000000..0801ea2
 +        owned: [uniform],
 +    };
 +}
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-generate.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-generate.js
+index 5a2c329..eade63e 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-generate.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-generate.js
+@@ -45,9 +45,16 @@ export async function generateLmTokens(lm, options) {
+             options.onToken?.(token, step);
+             if (stops.has(token) || step + 1 === maxNewTokens)
+                 break;
+-            logits = await lm.forward(conditional, [token], signal);
+-            if (unconditional !== undefined) {
+-                uncondLogits = await lm.forward(unconditional, [token], signal);
++            // Both passes are queued before either is awaited: forward() submits
++            // its work and its readback synchronously, so the two share one
++            // round trip to the graphics card instead of taking one each.
++            const next = lm.forward(conditional, [token], signal);
++            const nextUncond = unconditional === undefined ? undefined : lm.forward(unconditional, [token], signal);
++            if (nextUncond !== undefined) {
++                [logits, uncondLogits] = await Promise.all([next, nextUncond]);
++            }
++            else {
++                logits = await next;
+             }
+         }
+         return generated;
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-model.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-model.js
+index c364385..a306f2d 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-model.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-model.js
+@@ -3,6 +3,7 @@ import { prepareAttention } from "./kernels/attention.js";
+ import { prepareSwiGlu } from "./kernels/activation.js";
+ import { createOutputBuffer, createStorageBuffer, disposeDispatch, submitDispatches, } from "./kernels/dispatch.js";
+ import { prepareLinearBf16 } from "./kernels/linear-bf16.js";
++import { isBf16Weight, prepareLinearFast } from "./kernels/linear-fast.js";
+ import { prepareCopyRows, prepareEmbeddingBf16 } from "./kernels/lm.js";
+ import { prepareResidual } from "./kernels/modulation.js";
+ import { prepareRmsNorm } from "./kernels/rmsnorm.js";
+@@ -108,7 +109,9 @@ export class AceLm {
+             : this.logits;
+         const noBias = this.noBias;
+         const cache = this.cache;
+-        const linear = (source, weight, result, inFeatures, outFeatures) => prepareLinearBf16(cache, { source, weight, bias: noBias, result }, { rows, inFeatures, outFeatures }, false);
++        const linear = (source, weight, result, inFeatures, outFeatures) => rows >= 8 && isBf16Weight(weight)
++            ? prepareLinearFast(cache, { source, weight, bias: noBias, result }, { rows, inFeatures, outFeatures }, false)
++            : prepareLinearBf16(cache, { source, weight, bias: noBias, result }, { rows, inFeatures, outFeatures }, false);
+         const dispatches = this.weights.embedding.map((chunk) => prepareEmbeddingBf16(cache, { ids, table: chunk.buffer, result: hidden }, { tokens: rows, hidden: hiddenSize, firstRow: chunk.firstRow, rows: chunk.rows }));
+         const kvWidth = kvHeads * headDim;
+         for (const [index, layer] of layers.entries()) {
+diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-weight-loader.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-weight-loader.js
+index 04ad7a8..6ab7596 100644
+--- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-weight-loader.js
++++ b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lm-weight-loader.js
+@@ -1,5 +1,6 @@
+ import { AceStepError, bf16ToFloat32, describeQwen3Checkpoint, planContiguousReads, readSafetensorsHeader, tensorToFloat32, } from "../../core/dist/index.js";
+ import { createStorageBuffer } from "./kernels/dispatch.js";
++import { fastKernelsEnabled, fastLinearShapeOk, markBf16Weight } from "./kernels/linear-fast.js";
+ /** Round float32 to bfloat16, to nearest even, as PyTorch's `.to(torch.bfloat16)`. */
+ function toBf16(values) {
+     const bits = new Uint32Array(values.buffer, values.byteOffset, values.length);
+@@ -67,9 +68,18 @@ export async function loadAceLm(device, source, options = {}) {
+             const payload = await source.readRange(tensorPath, run.start, run.endExclusive, options.signal);
+             for (const tensor of run.tensors) {
+                 const bytes = new Uint8Array(payload, tensor.byteStart - run.start, tensor.byteLength);
+-                uploaded.set(tensor.name, tensor.name.endsWith("norm.weight")
+-                    ? upload(f32Values(tensor, bytes), tensor.name)
+-                    : upload(bf16Bytes(tensor, bytes), tensor.name));
++                if (tensor.name.endsWith("norm.weight")) {
++                    uploaded.set(tensor.name, upload(f32Values(tensor, bytes), tensor.name));
++                }
++                else {
++                    const buffer = upload(bf16Bytes(tensor, bytes), tensor.name);
++                    if (fastKernelsEnabled("lm") &&
++                        tensor.shape.length === 2 &&
++                        fastLinearShapeOk(tensor.shape[0], tensor.shape[1])) {
++                        markBf16Weight(buffer);
++                    }
++                    uploaded.set(tensor.name, buffer);
++                }
+             }
+         }
+         const at = (name) => {
 diff --git a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lyric-encoder.js b/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lyric-encoder.js
 index cd6dd69..9db0170 100644
 --- a/node_modules/@zeon.net/ace-step-webgpu/webgpu/dist/lyric-encoder.js

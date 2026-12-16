@@ -5,7 +5,8 @@ import { attachMp3, deleteSong, listSongs, saveSong, titleFor, type SavedSong } 
 import type { Mp3Reply, Mp3Request } from "./mp3.worker";
 import { CACHE_NAME } from "./cache";
 import { nextExample } from "./examples";
-import { MODELS, formatGb, type ModelId } from "./models";
+import { languagesForScript, singingSeconds } from "./lyrics";
+import { MODELS, PLANNER_APPROX_BYTES, PLANNER_SUBDIRECTORY, SHARED_APPROX_BYTES, formatGb, type ModelId } from "./models";
 import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
 import { memoryTier, rememberTier, rendererName } from "./tier";
 import { track } from "./track";
@@ -22,6 +23,11 @@ const bpmEl = $<HTMLInputElement>("bpm");
 const keyEl = $<HTMLSelectElement>("key");
 const speedEl = $<HTMLSelectElement>("speed");
 const seedEl = $<HTMLInputElement>("seed");
+const planEl = $<HTMLInputElement>("plan");
+const planHintEl = $<HTMLSpanElement>("plan-hint");
+const fitHintEl = $<HTMLParagraphElement>("fit-hint");
+const fitTextEl = $<HTMLSpanElement>("fit-text");
+const fitFixBtn = $<HTMLButtonElement>("fit-fix");
 const makeBtn = $<HTMLButtonElement>("make");
 const firstRunEl = $<HTMLParagraphElement>("first-run");
 const progressEl = $<HTMLDivElement>("progress");
@@ -81,40 +87,109 @@ function selectedModel(): ModelId {
   return (form.querySelector<HTMLInputElement>('input[name="model"]:checked')?.value as ModelId) ?? "standard";
 }
 
-const readyKey = (model: ModelId) => `songgen:ready:${model}`;
-// Marker text that appears in the stored setup files for each quality level.
-const CACHE_MARKER: Record<ModelId, string> = { standard: "acestep-v15-turbo", hq: "acestep-v15-xl-turbo" };
+const PLAN_NAME = "Stick to my lyrics";
+type Part = ModelId | "shared" | "planner";
+const readyKey = (part: ModelId | "planner") => `songgen:ready:${part}`;
+// What a first-time setup downloads, piece by piece. Every quality level uses
+// the shared pieces; the lyrics helper is only fetched when its switch is on.
+const PART_BYTES: Record<Part, number> = {
+  standard: MODELS.standard.approxBytes - SHARED_APPROX_BYTES,
+  hq: MODELS.hq.approxBytes - SHARED_APPROX_BYTES,
+  shared: SHARED_APPROX_BYTES,
+  planner: PLANNER_APPROX_BYTES,
+};
+const saved: Record<Part, number> = { standard: 0, hq: 0, shared: 0, planner: 0 };
 const setupDone: Record<ModelId, boolean> = { standard: false, hq: false };
 
-// Setup counts as done only if a song finished before AND the files are still
-// in this browser (people clear site data, browsers evict storage).
-async function checkSetup() {
-  let keys: string[] = [];
+function partOf(key: string): Part {
+  if (key.includes(PLANNER_SUBDIRECTORY)) return "planner";
+  if (key.includes("acestep-v15-xl-turbo")) return "hq";
+  if (key.includes("/acestep-v15-turbo@")) return "standard";
+  return "shared";
+}
+
+/** Bytes of each piece saved in this browser, summed from the saved ranges. */
+async function readSaved(): Promise<Record<Part, number>> {
+  const found: Record<Part, number> = { standard: 0, hq: 0, shared: 0, planner: 0 };
   try {
-    if (await caches.has(CACHE_NAME)) {
-      keys = (await (await caches.open(CACHE_NAME)).keys()).map((r) => decodeURIComponent(r.url));
+    if (!(await caches.has(CACHE_NAME))) return found;
+    for (const request of await (await caches.open(CACHE_NAME)).keys()) {
+      const key = decodeURIComponent(request.url);
+      const range = /@(\d+)-(\d+)$/.exec(key);
+      if (range) found[partOf(key)] += Number(range[2]) - Number(range[1]);
     }
   } catch {
-    keys = [];
+    /* storage unavailable: nothing counts as saved */
   }
+  return found;
+}
+
+/**
+ * How much of a piece is still to download. A piece is complete when nearly
+ * all of it is saved, or when a song was finished with it before and most of
+ * it is still here (the sizes above are estimates).
+ */
+function missing(part: Part): number {
+  const have = saved[part];
+  const size = PART_BYTES[part];
+  const finished = part !== "shared" && localStorage.getItem(readyKey(part)) === "1";
+  if (have >= size * 0.97 || (finished && have >= size * 0.5)) return 0;
+  return Math.max(size * 0.03, size - have);
+}
+
+/** The lyrics helper only works on songs that have words to sing. */
+const planWanted = () => planEl.checked && !instrumentalEl.checked && lyricsEl.value.trim() !== "";
+
+function setupNeeds(model: ModelId, plan: boolean) {
+  const main = missing(model) + missing("shared");
+  const planner = plan ? missing("planner") : 0;
+  return { main, planner, total: main + planner };
+}
+
+async function checkSetup() {
+  Object.assign(saved, await readSaved());
   for (const id of Object.keys(MODELS) as ModelId[]) {
-    const stored = keys.some((k) => k.includes(CACHE_MARKER[id] + "/") || k.includes(CACHE_MARKER[id] + "@"))
-      || keys.some((k) => k.includes(CACHE_MARKER[id]));
-    const finished = localStorage.getItem(readyKey(id)) === "1";
-    setupDone[id] = finished && stored;
-    if (finished && !stored) localStorage.removeItem(readyKey(id));
+    setupDone[id] = setupNeeds(id, false).total === 0;
+    // People clear site data and browsers evict storage: forget a setup that is gone
+    if (saved[id] < PART_BYTES[id] * 0.5) localStorage.removeItem(readyKey(id));
   }
+  if (saved.planner < PART_BYTES.planner * 0.5) localStorage.removeItem(readyKey("planner"));
   updateFirstRunNote();
+  updatePlanHint();
   void updateStorage();
 }
 
+// Only shown while there is still something to download for the song as set up.
 function updateFirstRunNote() {
-  const model = MODELS[selectedModel()];
-  firstRunEl.hidden = setupDone[model.id] || Boolean(activeJob);
-  firstRunEl.textContent = `Your first song takes a few extra minutes for a one-time setup (about ${formatGb(model.approxBytes)} download). After that, songs start straight away.`;
+  const need = setupNeeds(selectedModel(), planWanted());
+  firstRunEl.hidden = need.total === 0 || Boolean(activeJob);
+  if (need.main > 0 && need.planner > 0) {
+    firstRunEl.textContent = `Your first song takes a few extra minutes for a one-time setup (about ${formatGb(need.total)} download, ${formatGb(need.planner)} of it for "${PLAN_NAME}"). After that, songs start straight away.`;
+  } else if (need.planner > 0) {
+    firstRunEl.textContent = `"${PLAN_NAME}" needs a one-time extra download (about ${formatGb(need.planner)}) before your next song. After that, songs start straight away.`;
+  } else {
+    firstRunEl.textContent = `Your first song takes a few extra minutes for a one-time setup (about ${formatGb(need.total)} download). After that, songs start straight away.`;
+  }
 }
 modelOptions.addEventListener("change", updateFirstRunNote);
-updateFirstRunNote();
+
+// ---------- "Stick to my lyrics" ----------
+
+function updatePlanHint() {
+  const extra = missing("planner");
+  planHintEl.textContent =
+    "A helper reads your words first and plans where each line goes, so fewer get skipped. " +
+    (extra > 0
+      ? `It is a one-time extra download (about ${formatGb(extra)}), and each song takes a little longer.`
+      : "Each song takes a little longer.");
+}
+planEl.checked = localStorage.getItem("songgen:plan") === "1";
+planEl.addEventListener("change", () => {
+  localStorage.setItem("songgen:plan", planEl.checked ? "1" : "0");
+  track("plan", { on: planEl.checked });
+  updateFirstRunNote();
+});
+updatePlanHint();
 
 // Section tags go on their own line at the cursor.
 for (const button of document.querySelectorAll<HTMLButtonElement>(".tag")) {
@@ -150,9 +225,73 @@ function syncInstrumental() {
 function autoInstrumental() {
   instrumentalEl.checked = lyricsEmpty();
   syncInstrumental();
+  lyricsChanged();
+}
+
+// ---------- helping the words fit ----------
+
+const LENGTHS: [number, string][] = [[30, "30 s"], [60, "1 min"], [120, "2 min"], [180, "3 min"]];
+const chosenLength = () => Number(form.querySelector<HTMLInputElement>('input[name="length"]:checked')?.value ?? 60);
+// Singing can be a little brisker than the estimate before lines get dropped
+const FIT_SLACK = 1.25;
+let fitTarget = 0;
+
+/** Too many words for the chosen length is the usual reason lines get skipped. */
+function updateFit() {
+  const need = instrumentalEl.checked ? 0 : singingSeconds(lyricsEl.value);
+  const chosen = chosenLength();
+  if (need <= chosen * FIT_SLACK) {
+    fitHintEl.hidden = true;
+    return;
+  }
+  const chosenName = LENGTHS.find(([seconds]) => seconds === chosen)?.[1] ?? `${chosen} s`;
+  const fits = LENGTHS.find(([seconds]) => seconds > chosen && need <= seconds * FIT_SLACK);
+  const longest = LENGTHS[LENGTHS.length - 1]!;
+  const target = fits ?? (chosen < longest[0] ? longest : undefined);
+  fitTarget = target?.[0] ?? 0;
+  fitTextEl.textContent = fits
+    ? `That is a lot of words for ${chosenName}, so some lines may get skipped.`
+    : `That is a lot of words, even for ${longest[1]}. Some lines may get skipped, so shorter lyrics work best.`;
+  fitFixBtn.hidden = !target;
+  if (target) fitFixBtn.textContent = `Make it ${target[1]}`;
+  fitHintEl.hidden = false;
+}
+fitFixBtn.addEventListener("click", () => {
+  const input = form.querySelector<HTMLInputElement>(`input[name="length"][value="${fitTarget}"]`);
+  if (!input) return;
+  input.checked = true;
+  track("fit_fix", { seconds: fitTarget });
+  updateFit();
+});
+for (const input of form.querySelectorAll<HTMLInputElement>('input[name="length"]')) input.addEventListener("change", updateFit);
+
+// Lyrics in another alphabet are sung in a matching language unless the person
+// picked one themselves.
+let languagePicked = false;
+let languageBefore: string | undefined;
+languageEl.addEventListener("change", () => {
+  languagePicked = true;
+});
+function matchLanguage() {
+  if (languagePicked) return;
+  const fits = languagesForScript(lyricsEl.value);
+  if (fits.length > 0 && !fits.includes(languageEl.value)) {
+    languageBefore ??= languageEl.value;
+    languageEl.value = fits[0]!;
+  } else if (fits.length === 0 && languageBefore !== undefined) {
+    languageEl.value = languageBefore;
+    languageBefore = undefined;
+  }
+}
+
+function lyricsChanged() {
+  matchLanguage();
+  updateFit();
+  updateFirstRunNote();
 }
 lyricsEl.addEventListener("input", autoInstrumental);
 instrumentalEl.addEventListener("change", () => {
+  queueMicrotask(lyricsChanged);
   if (!instrumentalEl.checked && lyricsEmpty()) {
     // Vocals need words: send them to the lyrics box instead.
     instrumentalEl.checked = true;
@@ -250,25 +389,15 @@ async function checkGpu() {
 
 // Says what is saved on this device and offers to delete it. Shown whenever
 // there is something saved, including a setup that was interrupted.
-/** Bytes of model files saved in this browser, summed from the saved pieces. */
-async function savedModelBytes(): Promise<number> {
-  if (!(await caches.has(CACHE_NAME))) return 0;
-  let total = 0;
-  for (const request of await (await caches.open(CACHE_NAME)).keys()) {
-    const range = /@(\d+)-(\d+)$/.exec(decodeURIComponent(request.url));
-    if (range) total += Number(range[2]) - Number(range[1]);
-  }
-  return total;
-}
-
 let deleting = false;
 async function updateStorage() {
   if (deleting) return;
   try {
-    const bytes = await savedModelBytes();
-    const saved = bytes > 20e6;
-    storageLineEl.hidden = !saved;
-    if (!saved) return;
+    Object.assign(saved, await readSaved());
+    const bytes = saved.standard + saved.hq + saved.shared + saved.planner;
+    const any = bytes > 20e6;
+    storageLineEl.hidden = !any;
+    if (!any) return;
     const ready = Object.values(setupDone).some(Boolean);
     storageSizeEl.textContent = `${formatGb(bytes)} saved`;
     storageTextEl.textContent = ready
@@ -303,6 +432,7 @@ clearBtn.addEventListener("click", () => {
   track("delete_cache");
   storageSizeEl.textContent = "Deleting…";
   for (const model of Object.keys(MODELS)) localStorage.removeItem(readyKey(model as ModelId));
+  localStorage.removeItem(readyKey("planner"));
   send({ type: "clearCache" });
 });
 
@@ -321,6 +451,9 @@ let timer: number | undefined;
 let downloadedBytes = 0;
 let savedBefore = 0;
 let setupFinished = false;
+let setupBytes = 0; // the size of everything this song's setup needs
+let setupOnlyPlanner = false; // only the lyrics helper is still to download
+let lastByteAt = 0;
 let setupStartedAt = 0;
 let samplingSteps = 8;
 
@@ -338,6 +471,7 @@ function readSettings(): SongSettings {
     seed: Number.isFinite(seed) && seed >= 0 ? seed : undefined,
     fast: speedEl.value === "fast",
     model: selectedModel(),
+    plan: planWanted(),
   };
 }
 
@@ -369,6 +503,7 @@ function startJobs(jobs: Omit<Job, "started">[], source = "form") {
       language: st.language,
       lines: st.lyrics.split("\n").filter((line) => line.trim() && !/^\[.*\]$/.test(line.trim())).length,
       style: st.style.trim().slice(0, 120),
+      plan: st.plan === true,
       versions: jobs.length,
       blocked: !gpuSupported,
     });
@@ -397,9 +532,15 @@ function runNext() {
   speedSamples = [];
   rateEl.textContent = "";
   samplingSteps = next.settings.fast ? 4 : 8;
-  // Count what an earlier, interrupted setup already saved, so the bar resumes
-  void navigator.storage?.estimate?.().then(({ usage }) => {
-    savedBefore = (usage ?? 0) > 50e6 ? usage! : 0;
+  // Count what is already saved of this song's pieces, so the bar resumes
+  const parts: Part[] = [next.settings.model, "shared", ...(next.settings.plan ? (["planner"] as const) : [])];
+  setupBytes = parts.reduce((sum, part) => sum + PART_BYTES[part], 0);
+  setupOnlyPlanner = false;
+  lastByteAt = performance.now();
+  void readSaved().then((found) => {
+    Object.assign(saved, found);
+    savedBefore = parts.reduce((sum, part) => sum + Math.min(PART_BYTES[part], found[part]), 0);
+    setupOnlyPlanner = next.settings.plan === true && setupNeeds(next.settings.model, false).total === 0;
     renderDownload();
   });
   renderDownload();
@@ -445,6 +586,7 @@ function onWorkerMessage(message: FromWorker) {
         track("setup_start", { model: activeJob.settings.model, savedMB: Math.round(savedBefore / 1e6) });
       }
       downloadedBytes = message.loadedBytes;
+      lastByteAt = performance.now();
       renderDownload();
       renderSpeed();
       break;
@@ -456,10 +598,12 @@ function onWorkerMessage(message: FromWorker) {
         model: job.settings.model,
         ms: Math.round(performance.now() - job.started),
         firstRun: downloadedBytes > 5e6,
+        plan: job.settings.plan === true,
         setupMB: Math.round(downloadedBytes / 1e6),
         mode: profile?.mode,
       });
       localStorage.setItem(readyKey(job.settings.model), "1");
+      if (job.settings.plan) localStorage.setItem(readyKey("planner"), "1");
       setupDone[job.settings.model] = true;
       const song: SavedSong = {
         id: job.id,
@@ -615,12 +759,26 @@ function setBusy(busy: boolean) {
 // The meter moves 1:1 with real work: each stage reports its own units
 // (layers of each composing step, slices of audio while rendering), and
 // between reports it creeps forward at the pace the previous units took.
-const STAGES: Record<string, { label: string; from: number; to: number }> = {
+type Stages = Record<string, { label: string; from: number; to: number }>;
+const STAGES: Stages = {
   starting: { label: "Getting ready", from: 0, to: 0.02 },
   conditioning: { label: "Reading your lyrics and sound", from: 0.02, to: 0.28 },
   sampling: { label: "Composing", from: 0.28, to: 0.62 },
   vae: { label: "Rendering the audio", from: 0.62, to: 1 },
 };
+// With "Stick to my lyrics" on, planning comes first and takes most of the time
+const PLAN_STAGES: Stages = {
+  starting: { label: "Getting ready", from: 0, to: 0.02 },
+  "lm.load": { label: "Getting the lyrics helper ready", from: 0.02, to: 0.08 },
+  "lm.cot": { label: "Reading your lyrics", from: 0.08, to: 0.16 },
+  "lm.codes": { label: "Planning where each line goes", from: 0.16, to: 0.6 },
+  conditioning: { label: "Reading your lyrics and sound", from: 0.6, to: 0.68 },
+  sampling: { label: "Composing", from: 0.68, to: 0.84 },
+  vae: { label: "Rendering the audio", from: 0.84, to: 1 },
+};
+const stages = (): Stages => (activeJob?.settings.plan ? PLAN_STAGES : STAGES);
+// The helper's first pass has no set length; it usually ends within this many words
+const READING_UNITS = 160;
 
 const meter = {
   shown: 0, // what the bar shows (never goes backwards)
@@ -681,7 +839,7 @@ function renderProgress(stage: string, completed: number, total: number) {
     const stepNo = Number(step[1]);
     const steps = Math.max(samplingSteps, stepNo);
     const layers = Math.max(1, total);
-    const sampling = STAGES.sampling!;
+    const sampling = stages().sampling!;
     stageEl.textContent = `${prefix}${sampling.label} (step ${stepNo} of ${steps})`;
     report("sampling", sampling.from, sampling.to, (stepNo - 1) * layers + completed, steps * layers);
     return;
@@ -700,10 +858,11 @@ function renderProgress(stage: string, completed: number, total: number) {
     setupEl.hidden = true;
     return;
   }
-  const known = STAGES[stage];
+  const known = stages()[stage];
   if (!known) return; // internal stage names never reach the page
   stageEl.textContent = `${prefix}${known.label}`;
-  report(stage, known.from, known.to, completed, Math.max(1, total));
+  if (stage === "lm.cot") report(stage, known.from, known.to, Math.min(completed, READING_UNITS), READING_UNITS);
+  else report(stage, known.from, known.to, completed, Math.max(1, total));
   // Audio slices only start once every download is done
   if (stage === "vae" && total > 1 && completed >= 1) {
     setupFinished = true;
@@ -732,16 +891,29 @@ function renderDownload() {
     setupEl.hidden = true;
     return;
   }
-  const approx = MODELS[activeJob.settings.model].approxBytes;
-  const have = Math.min(approx, savedBefore + downloadedBytes);
+  // What is left to fetch: the lyrics helper alone, or the whole first-time setup
+  const approx = setupOnlyPlanner ? PART_BYTES.planner : setupBytes;
+  const before = setupOnlyPlanner ? Math.min(PART_BYTES.planner, saved.planner) : savedBefore;
+  const have = Math.min(approx, before + downloadedBytes);
+  // Nearly everything is here and nothing has arrived for a while: it is done
+  if (have >= approx * 0.97 && performance.now() - lastByteAt > 3000) {
+    setupEl.hidden = true;
+    return;
+  }
   const percent = Math.min(99, Math.floor((have / approx) * 100));
   setupEl.hidden = false;
   setupFill.style.width = `${percent}%`;
-  downloadEl.textContent = `One-time setup: ${percent}% (${formatGb(have)} of about ${formatGb(approx)}). Keep this tab open.`;
+  const what = setupOnlyPlanner
+    ? `One-time extra download for "${PLAN_NAME}"`
+    : activeJob.settings.plan && saved.planner < PART_BYTES.planner * 0.97
+      ? `One-time setup, with the extra part for "${PLAN_NAME}"`
+      : "One-time setup";
+  downloadEl.textContent = `${what}: ${percent}% (${formatGb(have)} of about ${formatGb(approx)}). Keep this tab open.`;
 }
 
 function renderTime() {
   if (!activeJob) return;
+  if (!setupEl.hidden) renderDownload(); // lets a finished download's bar go away
   const seconds = Math.round((performance.now() - activeJob.started) / 1000);
   timeEl.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }

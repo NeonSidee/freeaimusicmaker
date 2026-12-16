@@ -12,6 +12,8 @@ export interface SongSettings {
   readonly seed?: number | undefined;
   readonly fast: boolean;
   readonly model: ModelId;
+  /** Plan the song with the lyrics helper first, so fewer words get skipped. */
+  readonly plan?: boolean | undefined;
 }
 
 /** How much graphics memory the engine may keep hold of between steps and songs. */

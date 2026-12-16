@@ -18,9 +18,11 @@ import {
 } from "@zeon.net/ace-step-webgpu/core";
 import { BrowserCacheStorage } from "./cache";
 import { ReadAheadSource } from "./readahead";
+import { tidyLyrics } from "./lyrics";
 import {
   BUNDLE_REPO,
   BUNDLE_REVISION,
+  PLANNER_SUBDIRECTORY,
   XL_TURBO_REPO,
   XL_TURBO_REVISION,
   type ModelId,
@@ -52,6 +54,7 @@ interface EngineSwitches {
 }
 const switches = globalThis as EngineSwitches;
 let appliedTuning = "";
+let activeTier: MemoryTier = "low";
 
 /**
  * What stays on the graphics card between steps and songs:
@@ -65,6 +68,7 @@ function applyTuning(tuning: Tuning, model: ModelId) {
   if (key === appliedTuning) return;
   if (appliedTuning !== "") releaseKept();
   appliedTuning = key;
+  activeTier = tuning.tier;
   if (tuning.reference) {
     switches.__aceReference = true;
     switches.__aceResident = undefined;
@@ -238,7 +242,7 @@ async function getEngine(model: ModelId): Promise<AceStepWebGpu> {
 }
 
 function lyricsFor(settings: SongSettings): string {
-  const text = settings.lyrics.trim();
+  const text = tidyLyrics(settings.lyrics);
   return settings.instrumental || text === "" ? "[Instrumental]" : text;
 }
 
@@ -270,6 +274,87 @@ function warm(model: ModelId, tuning: Tuning) {
     if (warming?.controller === controller) warming = undefined;
   });
   warming = { controller, done };
+}
+
+// ---- the lyrics helper: plan the song before the music model plays it ----
+
+interface SongRequest {
+  prompt: string;
+  lyrics: string;
+  durationSeconds: number;
+  bpm: number | undefined;
+  keyscale: string | undefined;
+  timeSignature: string | undefined;
+  audioCodes: string | undefined;
+}
+
+/**
+ * The helper reads the lyrics and writes a plan of the whole song: tempo, key,
+ * a fuller description, and a rough sketch of the audio that gives every line
+ * its place. The music model then follows that sketch instead of improvising,
+ * which is what keeps it from skipping words.
+ */
+async function planSong(
+  ace: AceStepWebGpu,
+  job: Job,
+  settings: SongSettings,
+  seed: number,
+  request: SongRequest,
+  onProgress: (stage: string, completed: number, total: number) => void,
+): Promise<Partial<SongRequest>> {
+  const signal = job.controller.signal;
+  const device = context!.device;
+  // The helper and the music model together need a big graphics card. On
+  // smaller ones they take turns: the music model steps out while the helper plans.
+  const takeTurns = activeTier === "low" || activeTier === "mid";
+  const keepLoaded = activeTier === "max" && settings.model !== "hq";
+
+  device.pushErrorScope("out-of-memory");
+  let plan;
+  try {
+    if (!ace.lmLoaded) {
+      if (takeTurns) releaseKept();
+      onProgress("lm.load", 0, 1);
+      const t0 = performance.now();
+      await ace.loadLm({
+        source: source({ repo: BUNDLE_REPO, revision: BUNDLE_REVISION, subdirectory: PLANNER_SUBDIRECTORY }),
+        signal,
+      });
+      prof("lm.load", performance.now() - t0);
+    }
+    const t1 = performance.now();
+    const wanted: Record<string, string | number> = { duration: Math.trunc(request.durationSeconds) };
+    if (request.bpm !== undefined) wanted.bpm = Math.trunc(request.bpm);
+    if (request.keyscale) wanted.keyscale = request.keyscale;
+    plan = await ace.planWithLm({
+      caption: request.prompt,
+      lyrics: request.lyrics,
+      inferType: "llm_dit",
+      targetDuration: request.durationSeconds,
+      userMetadata: wanted,
+      // The vocal language is chosen on the page
+      useCotLanguage: false,
+      seed,
+      signal,
+      onProgress: (phase, tokens, max) => onProgress(`lm.${phase}`, tokens, max),
+    });
+    prof("lm.plan", performance.now() - t1);
+  } finally {
+    if (!keepLoaded) ace.unloadLm();
+    const full = await device.popErrorScope().catch(() => null);
+    if (full) throw new Error(`out of memory while planning the song: ${full.message}`);
+  }
+
+  const lm = plan.metadata;
+  const given = (value: unknown): value is string | number => value !== undefined && value !== "" && value !== "N/A";
+  const lmBpm = Number.parseInt(String(lm.bpm), 10);
+  return {
+    prompt: lm.caption ? String(lm.caption) : request.prompt,
+    bpm: request.bpm ?? (given(lm.bpm) && Number.isFinite(lmBpm) ? lmBpm : undefined),
+    keyscale: request.keyscale ?? (given(lm.keyscale) ? String(lm.keyscale) : undefined),
+    timeSignature: given(lm.timesignature) ? String(lm.timesignature) : undefined,
+    audioCodes: plan.audioCodes || undefined,
+  };
 }
 
 function isMemoryError(error: unknown): boolean {
@@ -359,26 +444,37 @@ async function generateOnce(job: Job, settings: SongSettings, seed: number, refe
   prof("engine", performance.now() - profileStart);
   const device = context!.device;
   const instrumental = lyricsFor(settings) === "[Instrumental]";
+  const onProgress = (stage: string, completed: number, total: number) => {
+    profileEvents.push([Math.round(performance.now() - profileStart), stage, completed, total]);
+    post({ type: "stage", jobId, stage, completed, total });
+  };
   // A shader a driver rejects does not throw: it silently computes nothing.
   // Catch that here so a bad result is never handed over as a song.
   device.pushErrorScope("validation");
   let problem: GPUError | null = null;
   let result: Awaited<ReturnType<AceStepWebGpu["generate"]>>;
   try {
-    result = await ace.generate({
+    const request = {
       prompt: settings.style.trim() || "Catchy modern pop song",
       lyrics: lyricsFor(settings),
       durationSeconds: settings.durationSeconds,
       seed,
       language: instrumental ? undefined : settings.language,
-      bpm: settings.bpm,
-      keyscale: settings.keyscale,
+      bpm: settings.bpm as number | undefined,
+      keyscale: settings.keyscale as string | undefined,
+      timeSignature: undefined as string | undefined,
+      audioCodes: undefined as string | undefined,
+    };
+    if (settings.plan && !instrumental) {
+      Object.assign(request, await planSong(ace, job, settings, seed, request, onProgress));
+    } else if (ace.lmLoaded) {
+      ace.unloadLm();
+    }
+    result = await ace.generate({
+      ...request,
       schedule: settings.fast ? turboSchedule({ inferSteps: 4 }) : undefined,
       signal: job.controller.signal,
-      onProgress: (stage, completed, total) => {
-        profileEvents.push([Math.round(performance.now() - profileStart), stage, completed, total]);
-        post({ type: "stage", jobId, stage, completed, total });
-      },
+      onProgress,
     });
   } finally {
     problem = await device.popErrorScope().catch(() => null);

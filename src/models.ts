@@ -31,6 +31,13 @@ export const BUNDLE_REVISION = "19671f406d603126926c1b7e2adc169acbcade22";
 export const XL_TURBO_REPO = "ACE-Step/acestep-v15-xl-turbo";
 export const XL_TURBO_REVISION = "d4a0b288b83ebb7e25a8c0b32c573c22e134e8ee";
 
+/** The pieces every quality level uses (the text reader and the audio renderer). */
+export const SHARED_APPROX_BYTES = 1.066e9;
+
+/** The lyrics helper: a small planning model, downloaded only when the option is on. */
+export const PLANNER_SUBDIRECTORY = "acestep-5Hz-lm-0.6B";
+export const PLANNER_APPROX_BYTES = 1.7e9;
+
 export function formatGb(bytes: number): string {
   return `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1)} GB`;
 }

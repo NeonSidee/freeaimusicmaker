@@ -11,6 +11,10 @@ const CHUNK = 16 * 1024 * 1024; // 16 MiB per request
 const AHEAD = 12; // chunks kept in flight / buffered ahead (~192 MiB)
 const PARALLEL = 6; // simultaneous requests
 const SMALL = 1024 * 1024; // tiny reads (headers) go straight through
+// Files this small are read tensor by tensor, hundreds of tiny reads that would
+// each be their own slow request. They are fetched in chunks instead and kept
+// until the engine moves on to another file.
+const SMALL_FILE = 512 * 1024 * 1024;
 
 interface Chunk {
   promise: Promise<ArrayBuffer>;
@@ -96,13 +100,15 @@ export class ReadAheadSource implements ModelSource {
   }
 
   async readRange(path: string, start: number, end: number, signal?: AbortSignal): Promise<ArrayBuffer> {
-    if (end - start <= SMALL) return this.inner.readRange(path, start, end, signal);
+    if (end <= start) return new ArrayBuffer(0);
     if (signal?.aborted) this.reset();
     signal?.throwIfAborted();
     const onAbort = () => this.reset();
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
       const fileSize = await this.size(path, signal);
+      const smallFile = fileSize <= SMALL_FILE;
+      if (!smallFile && end - start <= SMALL) return await this.inner.readRange(path, start, end, signal);
       if (path !== this.currentPath) {
         // Moved to another file: drop the old file's buffered chunks
         for (const key of this.chunks.keys()) if (!key.startsWith(`${path}#`)) this.chunks.delete(key);
@@ -113,7 +119,9 @@ export class ReadAheadSource implements ModelSource {
       const lastInFile = Math.floor((fileSize - 1) / CHUNK);
       const needed: Promise<ArrayBuffer>[] = [];
       for (let i = first; i <= last; i++) needed.push(this.chunk(path, i, fileSize));
-      for (let i = last + 1; i <= Math.min(lastInFile, last + AHEAD); i++) void this.chunk(path, i, fileSize).catch(() => {});
+      // A small file is read in no particular order and often only in part: look less far ahead
+      const ahead = smallFile ? 1 : AHEAD;
+      for (let i = last + 1; i <= Math.min(lastInFile, last + ahead); i++) void this.chunk(path, i, fileSize).catch(() => {});
 
       const parts = await Promise.all(needed);
       const out = new Uint8Array(end - start);
@@ -125,9 +133,11 @@ export class ReadAheadSource implements ModelSource {
         out.set(new Uint8Array(part, from, to - from), offset);
         offset += to - from;
       });
-      // Chunks fully behind this read won't be needed again (reads go forward)
-      for (let i = first; i < last; i++) this.chunks.delete(`${path}#${i}`);
-      if (end % CHUNK === 0) this.chunks.delete(`${path}#${last}`);
+      if (!smallFile) {
+        // Chunks fully behind this read won't be needed again (reads go forward)
+        for (let i = first; i < last; i++) this.chunks.delete(`${path}#${i}`);
+        if (end % CHUNK === 0) this.chunks.delete(`${path}#${last}`);
+      }
       return out.buffer;
     } finally {
       signal?.removeEventListener("abort", onAbort);

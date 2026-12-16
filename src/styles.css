@@ -1636,3 +1636,33 @@ input[type="range"]::-moz-range-thumb {
     transition: none !important;
   }
 }
+
+/* ---------- lyrics: length hint and the "stick to my lyrics" switch ---------- */
+.fit-hint {
+  margin: 0.6rem 0 0;
+  padding: 0.55rem 0.8rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--brand) 9%, transparent);
+  color: var(--ink);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+}
+.fit-hint .link-btn {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.plan-toggle {
+  margin-bottom: 1.1rem;
+  align-items: flex-start;
+}
+.plan-toggle input {
+  margin-top: 0.15rem;
+}
+.plan-toggle .toggle-hint {
+  max-width: 60ch;
+}
+.plan-toggle:has(input:disabled) {
+  opacity: 0.55;
+}
