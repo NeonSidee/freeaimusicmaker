@@ -2062,25 +2062,24 @@ input[type="range"]::-moz-range-thumb {
 .cancel-x {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   margin: 8px 0 0 auto;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  /* Solid red with a white cross: reads by brightness, not only by colour */
-  background: #d92d2d;
-  color: #fff;
+  /* Minimal: a light grey cross; it turns red only when pointed at */
+  background: transparent;
+  color: var(--muted);
   cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  transition: background-color 120ms, transform 120ms;
+  transition: color 120ms, background-color 120ms;
 }
 .cancel-x:hover {
-  background: #b91c1c;
-  transform: scale(1.06);
+  color: #f87171;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 .cancel-x:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 .cancel-x svg {
@@ -2088,7 +2087,7 @@ input[type="range"]::-moz-range-thumb {
   height: 14px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 3;
+  stroke-width: 2.4;
   stroke-linecap: round;
 }
 
