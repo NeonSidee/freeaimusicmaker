@@ -241,7 +241,7 @@ const LENGTHS = [30, 60, 120, 180];
 const lengthInputs = [...form.querySelectorAll<HTMLInputElement>('input[name="length"]')];
 const lengthNote = $<HTMLParagraphElement>("length-note");
 const chosenLength = () => Number(lengthInputs.find((input) => input.checked)?.value ?? 60);
-let wantedLength = 1; // the slot the person picked (1 min to begin with)
+let wantedLength = 0; // the slot the person picked; the shortest that fits until they pick
 
 function lengthName(seconds: number): string {
   if (seconds < 60) return `${seconds} s`;
