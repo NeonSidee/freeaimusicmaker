@@ -1,3 +1,4 @@
+import { LANGS } from "./src/i18n/strings.ts";
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
@@ -11,10 +12,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, "index.html"),
         admin: resolve(__dirname, "admin.html"),
-        es: resolve(__dirname, "es/index.html"),
-        pt: resolve(__dirname, "pt/index.html"),
-        fr: resolve(__dirname, "fr/index.html"),
-        de: resolve(__dirname, "de/index.html"),
+        ...Object.fromEntries(LANGS.map((l) => [l, resolve(__dirname, `${l}/index.html`)])),
         howItWorks: resolve(__dirname, "how-it-works/index.html"),
         blogNoSignup: resolve(__dirname, "blog/free-ai-music-no-signup/index.html"),
       },

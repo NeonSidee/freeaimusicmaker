@@ -3,7 +3,8 @@
 // does the same for text the script adds while someone uses the page.
 import { LANGS, PATTERNS, STRINGS, type Lang } from "./strings";
 
-const lang = document.documentElement.lang as Lang;
+// The folder in the address decides the language (/es/, /zh/…)
+const lang = location.pathname.split("/")[1] as Lang;
 const column = LANGS.indexOf(lang) + 1;
 
 // What people wrote themselves (song titles, lyrics, sound descriptions) stays as it is

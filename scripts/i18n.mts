@@ -5,8 +5,17 @@ import { LANGS, STRINGS } from "../src/i18n/strings.ts";
 
 const SITE = "https://freeaimusicmaker.com";
 const BRAND = "Free AI Music Maker";
-const NAMES: Record<string, string> = { en: "English", es: "Español", pt: "Português", fr: "Français", de: "Deutsch" };
-const OG_LOCALE: Record<string, string> = { en: "en_GB", es: "es_ES", pt: "pt_BR", fr: "fr_FR", de: "de_DE" };
+const NAMES: Record<string, string> = {
+  en: "English", es: "Español", pt: "Português", fr: "Français", de: "Deutsch", it: "Italiano", nl: "Nederlands", pl: "Polski",
+  tr: "Türkçe", ru: "Русский", ja: "日本語", ko: "한국어", zh: "简体中文", id: "Bahasa Indonesia", hi: "हिन्दी",
+};
+const OG_LOCALE: Record<string, string> = {
+  en: "en_GB", es: "es_ES", pt: "pt_BR", fr: "fr_FR", de: "de_DE", it: "it_IT", nl: "nl_NL", pl: "pl_PL",
+  tr: "tr_TR", ru: "ru_RU", ja: "ja_JP", ko: "ko_KR", zh: "zh_CN", id: "id_ID", hi: "hi_IN",
+};
+// The language code Google and browsers expect, where it differs from the folder name
+const CODE: Record<string, string> = { zh: "zh-Hans" };
+const code = (l: string) => CODE[l] ?? l;
 
 const decode = (s: string) =>
   s.replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&#10;/g, "\n").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -18,12 +27,12 @@ let source = readFileSync("index.html", "utf8");
 // Every language version points at all the others
 const alternates = [
   `<link rel="alternate" hreflang="en" href="${SITE}/" />`,
-  ...LANGS.map((l) => `<link rel="alternate" hreflang="${l}" href="${SITE}/${l}/" />`),
+  ...LANGS.map((l) => `<link rel="alternate" hreflang="${code(l)}" href="${SITE}/${l}/" />`),
   `<link rel="alternate" hreflang="x-default" href="${SITE}/" />`,
 ].join("\n    ");
 const switcher = (current: string) =>
   `<p class="langs">${["en", ...LANGS]
-    .map((l) => (l === current ? `<span aria-current="page">${NAMES[l]}</span>` : `<a href="/${l === "en" ? "" : `${l}/`}" hreflang="${l}" lang="${l}">${NAMES[l]}</a>`))
+    .map((l) => (l === current ? `<span aria-current="page">${NAMES[l]}</span>` : `<a href="/${l === "en" ? "" : `${l}/`}" hreflang="${code(l)}" lang="${code(l)}">${NAMES[l]}</a>`))
     .join(" ")}</p>`;
 
 function localise(html: string, lang: string, column: number): string {
@@ -35,12 +44,12 @@ function localise(html: string, lang: string, column: number): string {
   out = out.replace(/<!--langs-->[\s\S]*?<!--\/langs-->/, `<!--langs-->${switcher(lang)}<!--/langs-->`);
   if (column === 0) return out;
 
-  out = out.replace('<html lang="en">', `<html lang="${lang}">`);
+  out = out.replace('<html lang="en">', `<html lang="${code(lang)}">`);
   const url = `${SITE}/${lang}/`;
   out = out.replace(`<link rel="canonical" href="${SITE}/" />`, `<link rel="canonical" href="${url}" />`);
   out = out.replace(`<meta property="og:url" content="${SITE}/" />`, `<meta property="og:url" content="${url}" />`);
   out = out.replace(/<meta property="og:locale" content="[^"]*" \/>/, `<meta property="og:locale" content="${OG_LOCALE[lang]}" />`);
-  out = out.replace(/"inLanguage": "en"/g, `"inLanguage": "${lang}"`);
+  out = out.replace(/"inLanguage": "en"/g, `"inLanguage": "${code(lang)}"`);
 
   // Text between tags, in the body and the title
   out = out.replace(/<title>([^<]*)<\/title>/, (_, s: string) => `<title>${encodeText(t(decode(s.trim())))}</title>`);
@@ -78,7 +87,7 @@ LANGS.forEach((lang, i) => {
 
 // Sitemap with every language version
 const today = new Date().toISOString().slice(0, 10);
-const links = `\n    <xhtml:link rel="alternate" hreflang="en" href="${SITE}/"/>${LANGS.map((l) => `\n    <xhtml:link rel="alternate" hreflang="${l}" href="${SITE}/${l}/"/>`).join("")}`;
+const links = `\n    <xhtml:link rel="alternate" hreflang="en" href="${SITE}/"/>${LANGS.map((l) => `\n    <xhtml:link rel="alternate" hreflang="${code(l)}" href="${SITE}/${l}/"/>`).join("")}`;
 const pages = ["", ...LANGS.map((l) => `${l}/`)];
 const extra = ["how-it-works/", "blog/free-ai-music-no-signup/"];
 writeFileSync(
