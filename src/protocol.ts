@@ -46,6 +46,6 @@ export type FromWorker =
   | { type: "cancelled"; jobId: string }
   | { type: "profile"; jobId: string; profile: unknown }
   | { type: "tier"; tier: MemoryTier }
-  | { type: "engine"; reference: true; reason: string }
+  | { type: "engine"; reference: true; reason: string; /** Tied to this song's options: not worth remembering. */ passing?: boolean }
   | { type: "cacheCleared" }
   | { type: "deviceLost"; message: string };

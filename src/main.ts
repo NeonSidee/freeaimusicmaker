@@ -569,7 +569,7 @@ function onWorkerMessage(message: FromWorker) {
     return;
   }
   if (message.type === "engine") {
-    if (!testing) rememberReferenceEngine(message.reason);
+    if (!testing && !message.passing) rememberReferenceEngine(message.reason);
     return;
   }
   if (!activeJob || message.jobId !== activeJob.id) return;

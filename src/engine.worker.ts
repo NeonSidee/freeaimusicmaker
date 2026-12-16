@@ -408,7 +408,9 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
           // Something about this graphics driver disagrees with the fast path.
           console.warn("Fast path check failed; using the original engine", error);
           reference = true;
-          post({ type: "engine", reference: true, reason: error.message.slice(0, 300) });
+          // A planned song runs much more than the music model: its trouble says
+          // nothing about ordinary songs, so it is not remembered against them.
+          post({ type: "engine", reference: true, reason: error.message.slice(0, 300), passing: settings.plan === true });
           restart();
           continue;
         }
