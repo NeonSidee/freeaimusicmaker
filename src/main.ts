@@ -1263,7 +1263,8 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
         // heard light up, the ones we couldn't hear stay grey
         if (word.s !== undefined && word.e !== undefined) {
           const s = word.s;
-          const heard = word.heard === true;
+          // Strict songs follow the lyrics closely, so every word counts as sung
+          const heard = word.heard === true || song.settings.plan === true;
           timed.push({ span, tick, line: p, lineTicks, s, e: word.e, heard });
           if (!heard) {
             span.classList.add("missed");
@@ -1274,7 +1275,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
             audio.currentTime = s;
             paint();
           });
-        } else if (anyTimed) {
+        } else if (anyTimed && !song.settings.plan) {
           tick.classList.add("missed");
           span.classList.add("missed");
           span.title = "We couldn't hear this word in the song";
