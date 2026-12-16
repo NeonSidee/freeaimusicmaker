@@ -1202,12 +1202,16 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
   // lyrics that slides along, the word being sung kept in the middle
   const ticker = document.createElement("div");
   ticker.className = "ticker";
-  ticker.hidden = true;
   ticker.setAttribute("aria-hidden", "true");
   const track = document.createElement("div");
   track.className = "ticker-track";
   ticker.append(track);
-  meta.after(ticker);
+  // The description and the lyrics share one line: when singing starts, the
+  // description slides off to the left and the lyrics come in from the right
+  const subline = document.createElement("div");
+  subline.className = "subline";
+  meta.before(subline);
+  subline.append(meta, ticker);
   let measuredWidth = -1;
   let shownPos = NaN;
   let lastFrame = 0;
@@ -1343,13 +1347,12 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
     const k = current;
     const a = k >= 0 ? timed[k] : undefined;
     const b = timed[k + 1];
-    // Only while someone is singing: from a second before a line to a moment after it
+    // Only while someone is singing: from two seconds before a line to a moment after it
     const started = !audio.paused || audio.currentTime > 0.05;
-    const singing = (a !== undefined && t < a.e + 1.2) || (b !== undefined && b.s - t < 1);
+    const singing = (a !== undefined && t < a.e + 1.2) || (b !== undefined && b.s - t < 2);
     const show = timed.length > 0 && started && singing;
-    if (ticker.hidden !== !show) shownPos = NaN; // appear in place, don't fly in
-    ticker.hidden = !show;
-    meta.hidden = show;
+    if (subline.classList.contains("lyrics-on") !== show) shownPos = NaN; // arrive in place
+    subline.classList.toggle("lyrics-on", show);
     if (!show) return;
     const width = ticker.clientWidth;
     if (width !== measuredWidth) {
@@ -1357,7 +1360,7 @@ function wordsBlock(initial: SavedSong, audio: HTMLAudioElement, meta: HTMLEleme
       shownPos = NaN;
     }
     // The line being sung, or the next one once it is a second away
-    const focus = b && b.s - t < 1 && (!a || a.lineTicks !== b.lineTicks) && (!a || t > a.e) ? b : (a ?? b);
+    const focus = b && b.s - t < 2 && (!a || a.lineTicks !== b.lineTicks) && (!a || t > a.e) ? b : (a ?? b);
     if (!focus) return;
     const target = targetFor(focus, width);
     // Ease towards it at a steady, gentle pace
