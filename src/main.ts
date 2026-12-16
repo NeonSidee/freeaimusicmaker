@@ -88,14 +88,15 @@ for (const model of Object.values(MODELS)) {
   const name = document.createElement("strong");
   name.textContent = model.name;
   const detail = document.createElement("span");
-  detail.textContent = model.detail;
+  detail.textContent = PHONE && model.id === "standard" ? "Free, and made right here on this device. Takes a few minutes on a phone." : model.detail;
   label.append(input, name, detail);
   if (model.id === "hq") {
     // Coming later as Premium: shown, not choosable, with a waitlist
     input.disabled = true;
     label.classList.add("is-soon");
-    name.innerHTML = `${model.name} <em class="soon">Premium, coming soon</em>`;
-    detail.textContent = "Richer sound. Leave your email and we'll tell you when it's ready.";
+    name.innerHTML = `High Quality <em class="soon">Premium, coming soon</em>`;
+    detail.innerHTML =
+      "Richer, fuller sound and much faster songs. We make them for you on our powerful cloud servers, so it works on any phone or computer, with nothing to download.<br>Leave your email and we'll tell you when it's ready.";
     label.append(waitlistForm());
   }
   modelOptions.append(label);
@@ -119,7 +120,7 @@ function waitlistForm(): HTMLElement {
   email.type = "email";
   email.placeholder = "you@example.com";
   email.autocomplete = "email";
-  email.setAttribute("aria-label", "Email for the High quality waitlist");
+  email.setAttribute("aria-label", "Email for the High Quality waitlist");
   // A field people never see; bots fill it in
   const trap = document.createElement("input");
   trap.type = "text";
@@ -411,6 +412,26 @@ function lyricsChanged() {
   updateFirstRunNote();
 }
 lyricsEl.addEventListener("input", autoInstrumental);
+
+// The lyrics and Sound boxes grow to fit what is in them, so there is only ever
+// one thing to scroll: the page. Values set by code (examples, Edit) count too.
+function fitTextarea(el: HTMLTextAreaElement) {
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`;
+}
+for (const el of [lyricsEl, styleEl]) {
+  const own = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!;
+  Object.defineProperty(el, "value", {
+    get: () => own.get!.call(el) as string,
+    set: (text: string) => {
+      own.set!.call(el, text);
+      requestAnimationFrame(() => fitTextarea(el));
+    },
+  });
+  el.addEventListener("input", () => fitTextarea(el));
+  requestAnimationFrame(() => fitTextarea(el));
+}
+window.addEventListener("resize", () => [lyricsEl, styleEl].forEach(fitTextarea));
 instrumentalEl.addEventListener("change", () => {
   queueMicrotask(lyricsChanged);
   if (!instrumentalEl.checked && lyricsEmpty()) {
@@ -1655,6 +1676,16 @@ function buildSong(song: SavedSong): SongNode {
   title.append(titleText, titleNum);
   title.title = "Double-click to rename";
   title.addEventListener("dblclick", () => startRename(song.id, titleText));
+  // Phones don't send double-clicks: two taps close together rename too
+  let lastTap = 0;
+  title.addEventListener("pointerup", (event) => {
+    if (event.pointerType !== "touch") return;
+    if (event.timeStamp - lastTap < 350) {
+      event.preventDefault();
+      startRename(song.id, titleText);
+      lastTap = 0;
+    } else lastTap = event.timeStamp;
+  });
   const meta = document.createElement("p");
   meta.className = "meta";
   const style = song.settings.style.trim() || (song.settings.instrumental ? "Instrumental" : "Pop");

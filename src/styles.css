@@ -353,7 +353,9 @@ select:focus-visible {
 }
 #style {
   min-height: 44px;
-  max-height: 160px;
+  /* Grows with what is typed (see fitTextarea), so it never scrolls inside the page */
+  overflow-y: hidden;
+  resize: none;
 }
 
 /* Lyrics sheet: ruled notebook paper with a margin rule */
@@ -407,8 +409,9 @@ select:focus-visible {
 }
 .sheet #lyrics {
   min-height: calc(var(--lyric-line) * 6 + 8px);
-  max-height: calc(var(--lyric-line) * 14 + 8px);
-  overflow-y: auto;
+  /* Grows with the lyrics instead of scrolling inside the page: one scroll, never a fight over which one moves */
+  overflow-y: hidden;
+  resize: none;
   border: 0;
   border-radius: 0;
   margin: 0;
@@ -2276,4 +2279,83 @@ input[type="range"]::-moz-range-thumb {
 /* Phones: Strict needs more memory than a phone's browser gives a page */
 .is-phone #plan-chip {
   display: none;
+}
+
+/* ---------- phones and touch screens ---------- */
+fieldset {
+  min-width: 0; /* a fieldset otherwise refuses to shrink below its widest child */
+}
+html,
+body {
+  overflow-x: clip;
+}
+.model-option {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+button,
+a,
+summary,
+label,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation; /* no double-tap zoom on controls, no tap delay */
+}
+@media (pointer: coarse) {
+  /* iPhones zoom the page into any field with text smaller than 16px */
+  input,
+  input[type="number"],
+  select,
+  textarea,
+  .waitlist-row input {
+    font-size: 16px;
+  }
+  /* Fingers need bigger targets than mouse pointers */
+  .tag {
+    padding: 9px 11px;
+    font-size: 14px;
+  }
+  .chip {
+    padding: 11px 14px;
+    font-size: 14px;
+  }
+  .more > summary {
+    padding: 10px 0;
+  }
+  .waitlist-btn {
+    padding: 10px 18px;
+    font-size: 15px;
+  }
+  /* The song's lyrics unfold in full rather than scroll inside the card */
+  .words-sheet {
+    max-height: none;
+    overflow: visible;
+  }
+}
+@media (hover: none) {
+  /* No hover look stuck on after a tap */
+  .chip:hover {
+    border-color: var(--line);
+  }
+  .tag:hover {
+    background: transparent;
+    border-style: dashed;
+  }
+}
+@media (max-width: 640px) {
+  .waitlist {
+    grid-column: 1 / -1;
+  }
+  .waitlist-row {
+    max-width: none;
+  }
+}
+@media (max-width: 380px) {
+  .waitlist-row {
+    flex-direction: column;
+  }
+  .waitlist-btn {
+    padding: 12px;
+  }
 }
