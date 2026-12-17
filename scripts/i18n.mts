@@ -9,11 +9,14 @@ const NAMES: Record<string, string> = {
   en: "English", es: "Español", pt: "Português", fr: "Français", de: "Deutsch", it: "Italiano", nl: "Nederlands", pl: "Polski",
   tr: "Türkçe", ru: "Русский", ja: "日本語", ko: "한국어", zh: "简体中文", id: "Bahasa Indonesia", hi: "हिन्दी",
   uk: "Українська", lt: "Lietuvių", lv: "Latviešu", et: "Eesti",
+  sv: "Svenska", da: "Dansk", no: "Norsk", fi: "Suomi", cs: "Čeština", sk: "Slovenčina", hu: "Magyar", ro: "Română",
+  bg: "Български", el: "Ελληνικά", hr: "Hrvatski", sl: "Slovenščina",
 };
 const OG_LOCALE: Record<string, string> = {
   en: "en_GB", es: "es_ES", pt: "pt_BR", fr: "fr_FR", de: "de_DE", it: "it_IT", nl: "nl_NL", pl: "pl_PL",
   tr: "tr_TR", ru: "ru_RU", ja: "ja_JP", ko: "ko_KR", zh: "zh_CN", id: "id_ID", hi: "hi_IN",
   uk: "uk_UA", lt: "lt_LT", lv: "lv_LV", et: "et_EE",
+  sv: "sv_SE", da: "da_DK", no: "nb_NO", fi: "fi_FI", cs: "cs_CZ", sk: "sk_SK", hu: "hu_HU", ro: "ro_RO", bg: "bg_BG", el: "el_GR", hr: "hr_HR", sl: "sl_SI",
 };
 // The language code Google and browsers expect, where it differs from the folder name
 const CODE: Record<string, string> = { zh: "zh-Hans" };
@@ -36,10 +39,11 @@ const LABEL: Record<string, string> = {
   en: "Language", es: "Idioma", pt: "Idioma", fr: "Langue", de: "Sprache", it: "Lingua", nl: "Taal", pl: "Język",
   tr: "Dil", ru: "Язык", ja: "言語", ko: "언어", zh: "语言", id: "Bahasa", hi: "भाषा",
   uk: "Мова", lt: "Kalba", lv: "Valoda", et: "Keel",
+  sv: "Språk", da: "Sprog", no: "Språk", fi: "Kieli", cs: "Jazyk", sk: "Jazyk", hu: "Nyelv", ro: "Limbă", bg: "Език", el: "Γλώσσα", hr: "Jezik", sl: "Jezik",
 };
 const GLOBE = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.75 12h18.5M12 2.75c2.6 2.6 3.9 5.7 3.9 9.25S14.6 18.65 12 21.25M12 2.75C9.4 5.35 8.1 8.45 8.1 12s1.3 6.65 3.9 9.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
 // Order shown to people: European languages together, then the rest
-const ORDER = ["en", "es", "pt", "fr", "de", "it", "nl", "pl", "uk", "lt", "lv", "et", "ru", "tr", "ja", "ko", "zh", "id", "hi"];
+const ORDER = ["en", "es", "pt", "fr", "de", "it", "nl", "sv", "da", "no", "fi", "pl", "cs", "sk", "hu", "ro", "bg", "el", "hr", "sl", "uk", "lt", "lv", "et", "ru", "tr", "ja", "ko", "zh", "id", "hi"];
 const shown = [...ORDER.filter((l) => l === "en" || LANGS.includes(l as never)), ...LANGS.filter((l) => !ORDER.includes(l))];
 // A small menu in the header; the links stay plain links in the page, so search engines still find every version
 const switcher = (current: string) =>
@@ -53,7 +57,7 @@ const footerLinks = (current: string) =>
     .join(" ")}</p>`;
 // Runs before anything is drawn: a first visit to the English page goes to the
 // visitor's own language; a language picked in the menu is remembered
-const detect = `<script>(function(){try{var L=${JSON.stringify(["en", ...LANGS])},p=location.pathname.split("/")[1],cur=L.indexOf(p)>0?p:"en",want=localStorage.getItem("songgen:lang");if(!want&&cur==="en"){var n=navigator.languages||[navigator.language||"en"];for(var i=0;i<n.length;i++){var c=String(n[i]).toLowerCase().split("-")[0];if(L.indexOf(c)>=0){want=c;break}}}if(want&&L.indexOf(want)>=0&&want!==cur&&["admin","how-it-works","blog"].indexOf(p)<0)location.replace((want==="en"?"/":"/"+want+"/")+location.search+location.hash)}catch(e){}})()</script>`;
+const detect = `<script>(function(){try{var L=${JSON.stringify(["en", ...LANGS])},p=location.pathname.split("/")[1],cur=L.indexOf(p)>0?p:"en",want=localStorage.getItem("songgen:lang");if(!want&&cur==="en"){var n=navigator.languages||[navigator.language||"en"];for(var i=0;i<n.length;i++){var c=String(n[i]).toLowerCase().split("-")[0];if(c==="nb"||c==="nn")c="no";if(L.indexOf(c)>=0){want=c;break}}}if(want&&L.indexOf(want)>=0&&want!==cur&&["admin","how-it-works","blog"].indexOf(p)<0)location.replace((want==="en"?"/":"/"+want+"/")+location.search+location.hash)}catch(e){}})()</script>`;
 
 function localise(html: string, lang: string, column: number): string {
   const dict = new Map<string, string>();

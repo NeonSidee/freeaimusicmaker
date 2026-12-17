@@ -19,8 +19,20 @@ import * as uk from "./langs/uk.ts";
 import * as lt from "./langs/lt.ts";
 import * as lv from "./langs/lv.ts";
 import * as et from "./langs/et.ts";
+import * as sv_ from "./langs/sv.ts";
+import * as da_ from "./langs/da.ts";
+import * as no_ from "./langs/no.ts";
+import * as fi_ from "./langs/fi.ts";
+import * as cs_ from "./langs/cs.ts";
+import * as sk_ from "./langs/sk.ts";
+import * as hu_ from "./langs/hu.ts";
+import * as ro_ from "./langs/ro.ts";
+import * as bg_ from "./langs/bg.ts";
+import * as el_ from "./langs/el.ts";
+import * as hr_ from "./langs/hr.ts";
+import * as sl_ from "./langs/sl.ts";
 
-const ALL = { es, pt, fr, de, it, nl, pl, tr, ru, ja, ko, zh, id, hi, uk, lt, lv, et };
+const ALL = { es, pt, fr, de, it, nl, pl, tr, ru, ja, ko, zh, id, hi, uk, lt, lv, et, sv: sv_, da: da_, no: no_, fi: fi_, cs: cs_, sk: sk_, hu: hu_, ro: ro_, bg: bg_, el: el_, hr: hr_, sl: sl_ };
 export const LANGS = Object.keys(ALL) as (keyof typeof ALL)[];
 export type Lang = (typeof LANGS)[number];
 
