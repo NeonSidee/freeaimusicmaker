@@ -1,5 +1,6 @@
 // Writes the translated copies of the main page (/es/, /pt/, /fr/, /de/) from
 // index.html and src/i18n/strings.ts, before every build. Also writes sitemap.xml.
+import { execSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { LANGS, STRINGS } from "../src/i18n/strings.ts";
 
@@ -115,8 +116,15 @@ LANGS.forEach((lang, i) => {
 });
 
 // Sitemap with every language version
-const today = new Date().toISOString().slice(0, 10);
-const links = `\n    <xhtml:link rel="alternate" hreflang="en" href="${SITE}/"/>${LANGS.map((l) => `\n    <xhtml:link rel="alternate" hreflang="${code(l)}" href="${SITE}/${l}/"/>`).join("")}`;
+// The day the page text last really changed, so search engines can trust the date
+let today = new Date().toISOString().slice(0, 10);
+try {
+  const day = execSync("git log -1 --format=%cs -- index.html src/i18n", { encoding: "utf8" }).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day)) today = day;
+} catch {
+  /* no history here: today it is */
+}
+const links = `\n    <xhtml:link rel="alternate" hreflang="en" href="${SITE}/"/>${LANGS.map((l) => `\n    <xhtml:link rel="alternate" hreflang="${code(l)}" href="${SITE}/${l}/"/>`).join("")}\n    <xhtml:link rel="alternate" hreflang="x-default" href="${SITE}/"/>`;
 const pages = ["", ...LANGS.map((l) => `${l}/`)];
 const extra = ["how-it-works/", "blog/free-ai-music-no-signup/"];
 writeFileSync(
