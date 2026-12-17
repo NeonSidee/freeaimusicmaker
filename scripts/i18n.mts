@@ -8,10 +8,12 @@ const BRAND = "Free AI Music Maker";
 const NAMES: Record<string, string> = {
   en: "English", es: "Español", pt: "Português", fr: "Français", de: "Deutsch", it: "Italiano", nl: "Nederlands", pl: "Polski",
   tr: "Türkçe", ru: "Русский", ja: "日本語", ko: "한국어", zh: "简体中文", id: "Bahasa Indonesia", hi: "हिन्दी",
+  uk: "Українська", lt: "Lietuvių", lv: "Latviešu", et: "Eesti",
 };
 const OG_LOCALE: Record<string, string> = {
   en: "en_GB", es: "es_ES", pt: "pt_BR", fr: "fr_FR", de: "de_DE", it: "it_IT", nl: "nl_NL", pl: "pl_PL",
   tr: "tr_TR", ru: "ru_RU", ja: "ja_JP", ko: "ko_KR", zh: "zh_CN", id: "id_ID", hi: "hi_IN",
+  uk: "uk_UA", lt: "lt_LT", lv: "lv_LV", et: "et_EE",
 };
 // The language code Google and browsers expect, where it differs from the folder name
 const CODE: Record<string, string> = { zh: "zh-Hans" };
@@ -33,16 +35,17 @@ const alternates = [
 const LABEL: Record<string, string> = {
   en: "Language", es: "Idioma", pt: "Idioma", fr: "Langue", de: "Sprache", it: "Lingua", nl: "Taal", pl: "Język",
   tr: "Dil", ru: "Язык", ja: "言語", ko: "언어", zh: "语言", id: "Bahasa", hi: "भाषा",
+  uk: "Мова", lt: "Kalba", lv: "Valoda", et: "Keel",
 };
 const GLOBE = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.75 12h18.5M12 2.75c2.6 2.6 3.9 5.7 3.9 9.25S14.6 18.65 12 21.25M12 2.75C9.4 5.35 8.1 8.45 8.1 12s1.3 6.65 3.9 9.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
 // A small menu in the header; the links stay plain links in the page, so search engines still find every version
 const switcher = (current: string) =>
-  `<details class="lang-menu"><summary class="icon-btn" aria-label="${LABEL[current] ?? "Language"}: ${NAMES[current]}" title="${LABEL[current] ?? "Language"}">${GLOBE}<span class="lang-code">${current === "zh" ? "中文" : current.toUpperCase()}</span></summary><ul>${["en", ...LANGS]
+  `<details class="lang-menu" data-own><summary class="icon-btn" aria-label="${LABEL[current] ?? "Language"}: ${NAMES[current]}" title="${LABEL[current] ?? "Language"}">${GLOBE}<span class="lang-code">${current === "zh" ? "中文" : current.toUpperCase()}</span></summary><ul>${["en", ...LANGS]
     .map((l) => `<li>${l === current ? `<span aria-current="page">${NAMES[l]}</span>` : `<a href="/${l === "en" ? "" : `${l}/`}" hreflang="${code(l)}" lang="${code(l)}" data-lang="${l}">${NAMES[l]}</a>`}</li>`)
     .join("")}</ul></details>`;
 // Plain links to every version at the foot of the page, kept quiet
 const footerLinks = (current: string) =>
-  `<p class="langs">${["en", ...LANGS]
+  `<p class="langs" data-own>${["en", ...LANGS]
     .map((l) => (l === current ? `<span aria-current="page">${NAMES[l]}</span>` : `<a href="/${l === "en" ? "" : `${l}/`}" hreflang="${code(l)}" lang="${code(l)}" data-lang="${l}">${NAMES[l]}</a>`))
     .join(" ")}</p>`;
 // Runs before anything is drawn: a first visit to the English page goes to the
@@ -55,10 +58,13 @@ function localise(html: string, lang: string, column: number): string {
   const t = (s: string) => dict.get(s) ?? s;
 
   let out = html.replace(/<!--alternates-->[\s\S]*?<!--\/alternates-->/, `<!--alternates-->\n    ${alternates}\n    <!--/alternates-->`);
-  out = out.replace(/<!--langs-->[\s\S]*?<!--\/langs-->/, `<!--langs-->${switcher(lang)}<!--/langs-->`);
-  out = out.replace(/<!--langlinks-->[\s\S]*?<!--\/langlinks-->/, `<!--langlinks-->${footerLinks(lang)}<!--/langlinks-->`);
+  // Language names are shown in their own language: added after the text is translated
+  const names = (h: string) =>
+    h
+      .replace(/<!--langs-->[\s\S]*?<!--\/langs-->/, `<!--langs-->${switcher(lang)}<!--/langs-->`)
+      .replace(/<!--langlinks-->[\s\S]*?<!--\/langlinks-->/, `<!--langlinks-->${footerLinks(lang)}<!--/langlinks-->`);
   out = out.replace(/<!--langdetect-->[\s\S]*?<!--\/langdetect-->/, `<!--langdetect-->${detect}<!--/langdetect-->`);
-  if (column === 0) return out;
+  if (column === 0) return names(out);
 
   out = out.replace('<html lang="en">', `<html lang="${code(lang)}">`);
   const url = `${SITE}/${lang}/`;
@@ -91,7 +97,7 @@ function localise(html: string, lang: string, column: number): string {
   head = head.replace(/"(name|text|description)": "([^"]*)"/g, (whole, key: string, v: string) =>
     dict.has(v) && v !== BRAND ? `"${key}": ${JSON.stringify(t(v))}` : whole,
   );
-  return head + body;
+  return names(head + body);
 }
 
 writeFileSync("index.html", localise(source, "en", 0));

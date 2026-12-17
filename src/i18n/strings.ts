@@ -15,8 +15,12 @@ import * as ko from "./langs/ko.ts";
 import * as zh from "./langs/zh.ts";
 import * as id from "./langs/id.ts";
 import * as hi from "./langs/hi.ts";
+import * as uk from "./langs/uk.ts";
+import * as lt from "./langs/lt.ts";
+import * as lv from "./langs/lv.ts";
+import * as et from "./langs/et.ts";
 
-const ALL = { es, pt, fr, de, it, nl, pl, tr, ru, ja, ko, zh, id, hi };
+const ALL = { es, pt, fr, de, it, nl, pl, tr, ru, ja, ko, zh, id, hi, uk, lt, lv, et };
 export const LANGS = Object.keys(ALL) as (keyof typeof ALL)[];
 export type Lang = (typeof LANGS)[number];
 
