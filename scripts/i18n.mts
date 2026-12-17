@@ -42,7 +42,7 @@ const switcher = (current: string) =>
     .join("")}</ul></details>`;
 // Runs before anything is drawn: a first visit to the English page goes to the
 // visitor's own language; a language picked in the menu is remembered
-const detect = `<script>(function(){try{var L=${JSON.stringify(["en", ...LANGS])},p=location.pathname.split("/")[1],cur=L.indexOf(p)>0?p:"en",want=localStorage.getItem("songgen:lang");if(!want&&cur==="en"){var n=navigator.languages||[navigator.language||"en"];for(var i=0;i<n.length;i++){var c=String(n[i]).toLowerCase().split("-")[0];if(L.indexOf(c)>=0){want=c;break}}}if(want&&L.indexOf(want)>=0&&want!==cur&&!/^\/(admin|how-it-works|blog)/.test(location.pathname))location.replace((want==="en"?"/":"/"+want+"/")+location.search+location.hash)}catch(e){}})()</script>`;
+const detect = `<script>(function(){try{var L=${JSON.stringify(["en", ...LANGS])},p=location.pathname.split("/")[1],cur=L.indexOf(p)>0?p:"en",want=localStorage.getItem("songgen:lang");if(!want&&cur==="en"){var n=navigator.languages||[navigator.language||"en"];for(var i=0;i<n.length;i++){var c=String(n[i]).toLowerCase().split("-")[0];if(L.indexOf(c)>=0){want=c;break}}}if(want&&L.indexOf(want)>=0&&want!==cur&&["admin","how-it-works","blog"].indexOf(p)<0)location.replace((want==="en"?"/":"/"+want+"/")+location.search+location.hash)}catch(e){}})()</script>`;
 
 function localise(html: string, lang: string, column: number): string {
   const dict = new Map<string, string>();
