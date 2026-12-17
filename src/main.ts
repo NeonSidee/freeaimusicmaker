@@ -2201,7 +2201,7 @@ function volumeControl(audio: HTMLAudioElement): HTMLElement {
 // Light / dark switch, remembered in this browser
 // A language picked in the menu is remembered; the menu closes on a click elsewhere
 const langMenu = document.querySelector<HTMLDetailsElement>(".lang-menu");
-langMenu?.addEventListener("click", (event) => {
+document.addEventListener("click", (event) => {
   const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-lang]");
   if (!link) return;
   try {

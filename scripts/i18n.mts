@@ -40,6 +40,11 @@ const switcher = (current: string) =>
   `<details class="lang-menu"><summary class="icon-btn" aria-label="${LABEL[current] ?? "Language"}: ${NAMES[current]}" title="${LABEL[current] ?? "Language"}">${GLOBE}<span class="lang-code">${current === "zh" ? "中文" : current.toUpperCase()}</span></summary><ul>${["en", ...LANGS]
     .map((l) => `<li>${l === current ? `<span aria-current="page">${NAMES[l]}</span>` : `<a href="/${l === "en" ? "" : `${l}/`}" hreflang="${code(l)}" lang="${code(l)}" data-lang="${l}">${NAMES[l]}</a>`}</li>`)
     .join("")}</ul></details>`;
+// Plain links to every version at the foot of the page, kept quiet
+const footerLinks = (current: string) =>
+  `<p class="langs">${["en", ...LANGS]
+    .map((l) => (l === current ? `<span aria-current="page">${NAMES[l]}</span>` : `<a href="/${l === "en" ? "" : `${l}/`}" hreflang="${code(l)}" lang="${code(l)}" data-lang="${l}">${NAMES[l]}</a>`))
+    .join(" ")}</p>`;
 // Runs before anything is drawn: a first visit to the English page goes to the
 // visitor's own language; a language picked in the menu is remembered
 const detect = `<script>(function(){try{var L=${JSON.stringify(["en", ...LANGS])},p=location.pathname.split("/")[1],cur=L.indexOf(p)>0?p:"en",want=localStorage.getItem("songgen:lang");if(!want&&cur==="en"){var n=navigator.languages||[navigator.language||"en"];for(var i=0;i<n.length;i++){var c=String(n[i]).toLowerCase().split("-")[0];if(L.indexOf(c)>=0){want=c;break}}}if(want&&L.indexOf(want)>=0&&want!==cur&&["admin","how-it-works","blog"].indexOf(p)<0)location.replace((want==="en"?"/":"/"+want+"/")+location.search+location.hash)}catch(e){}})()</script>`;
@@ -51,6 +56,7 @@ function localise(html: string, lang: string, column: number): string {
 
   let out = html.replace(/<!--alternates-->[\s\S]*?<!--\/alternates-->/, `<!--alternates-->\n    ${alternates}\n    <!--/alternates-->`);
   out = out.replace(/<!--langs-->[\s\S]*?<!--\/langs-->/, `<!--langs-->${switcher(lang)}<!--/langs-->`);
+  out = out.replace(/<!--langlinks-->[\s\S]*?<!--\/langlinks-->/, `<!--langlinks-->${footerLinks(lang)}<!--/langlinks-->`);
   out = out.replace(/<!--langdetect-->[\s\S]*?<!--\/langdetect-->/, `<!--langdetect-->${detect}<!--/langdetect-->`);
   if (column === 0) return out;
 
