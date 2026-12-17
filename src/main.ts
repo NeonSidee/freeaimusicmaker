@@ -2199,6 +2199,23 @@ function volumeControl(audio: HTMLAudioElement): HTMLElement {
 }
 
 // Light / dark switch, remembered in this browser
+// A language picked in the menu is remembered; the menu closes on a click elsewhere
+const langMenu = document.querySelector<HTMLDetailsElement>(".lang-menu");
+langMenu?.addEventListener("click", (event) => {
+  const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-lang]");
+  if (!link) return;
+  try {
+    localStorage.setItem("songgen:lang", link.dataset.lang!);
+  } catch {
+    /* private mode */
+  }
+});
+document.addEventListener("click", (event) => {
+  if (langMenu?.open && !langMenu.contains(event.target as Node)) langMenu.open = false;
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && langMenu?.open) langMenu.open = false;
+});
 const themeBtn = $<HTMLButtonElement>("theme-btn");
 function applyTheme(theme: "light" | "dark") {
   document.documentElement.dataset.theme = theme;

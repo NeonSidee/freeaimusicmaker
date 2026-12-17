@@ -2435,14 +2435,63 @@ textarea {
   font-weight: 600;
   text-decoration: none;
 }
-.langs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-.langs span {
-  color: var(--ink);
-}
 .footer {
   flex-wrap: wrap;
+}
+
+/* Language menu in the header */
+.lang-menu {
+  position: relative;
+}
+.lang-menu summary {
+  list-style: none;
+  cursor: pointer;
+  width: auto;
+  padding: 0 9px;
+  display: flex;
+  gap: 5px;
+}
+.lang-menu summary::-webkit-details-marker {
+  display: none;
+}
+.lang-code {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.lang-menu[open] summary {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+.lang-menu ul {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  min-width: 190px;
+  max-height: min(70vh, 460px);
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
+}
+.lang-menu li a,
+.lang-menu li span {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.lang-menu li a:hover {
+  background: var(--brand-soft, rgba(99, 91, 240, 0.12));
+  color: var(--ink);
+}
+.lang-menu li span {
+  color: var(--ink);
+  font-weight: 600;
 }
