@@ -20,3 +20,9 @@ https://:version.freeaimusicmaker-site.pages.dev/*
   Cache-Control: no-store
   Content-Security-Policy: frame-ancestors 'none'
   X-Frame-Options: DENY
+
+/licenses.txt
+  X-Robots-Tag: noindex
+
+/licenses
+  X-Robots-Tag: noindex
