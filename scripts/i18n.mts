@@ -38,14 +38,17 @@ const LABEL: Record<string, string> = {
   uk: "Мова", lt: "Kalba", lv: "Valoda", et: "Keel",
 };
 const GLOBE = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.75 12h18.5M12 2.75c2.6 2.6 3.9 5.7 3.9 9.25S14.6 18.65 12 21.25M12 2.75C9.4 5.35 8.1 8.45 8.1 12s1.3 6.65 3.9 9.25" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
+// Order shown to people: European languages together, then the rest
+const ORDER = ["en", "es", "pt", "fr", "de", "it", "nl", "pl", "uk", "lt", "lv", "et", "ru", "tr", "ja", "ko", "zh", "id", "hi"];
+const shown = [...ORDER.filter((l) => l === "en" || LANGS.includes(l as never)), ...LANGS.filter((l) => !ORDER.includes(l))];
 // A small menu in the header; the links stay plain links in the page, so search engines still find every version
 const switcher = (current: string) =>
-  `<details class="lang-menu" data-own><summary class="icon-btn" aria-label="${LABEL[current] ?? "Language"}: ${NAMES[current]}" title="${LABEL[current] ?? "Language"}">${GLOBE}<span class="lang-code">${current === "zh" ? "中文" : current.toUpperCase()}</span></summary><ul>${["en", ...LANGS]
+  `<details class="lang-menu" data-own><summary class="icon-btn" aria-label="${LABEL[current] ?? "Language"}: ${NAMES[current]}" title="${LABEL[current] ?? "Language"}">${GLOBE}<span class="lang-code">${current === "zh" ? "中文" : current.toUpperCase()}</span></summary><ul>${shown
     .map((l) => `<li>${l === current ? `<span aria-current="page">${NAMES[l]}</span>` : `<a href="/${l === "en" ? "" : `${l}/`}" hreflang="${code(l)}" lang="${code(l)}" data-lang="${l}">${NAMES[l]}</a>`}</li>`)
     .join("")}</ul></details>`;
 // Plain links to every version at the foot of the page, kept quiet
 const footerLinks = (current: string) =>
-  `<p class="langs" data-own>${["en", ...LANGS]
+  `<p class="langs" data-own>${shown
     .map((l) => (l === current ? `<span aria-current="page">${NAMES[l]}</span>` : `<a href="/${l === "en" ? "" : `${l}/`}" hreflang="${code(l)}" lang="${code(l)}" data-lang="${l}">${NAMES[l]}</a>`))
     .join(" ")}</p>`;
 // Runs before anything is drawn: a first visit to the English page goes to the
