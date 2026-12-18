@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Nav",
   "Pārlūks neizmanto šī datora videokarti. Pārlūka iestatījumos ieslēdziet „Izmantot grafikas paātrināšanu, ja pieejama“ un restartējiet to. Ja tā ir attālā darbvirsma vai virtuāls dators, atveriet šo lapu pašā datorā.",
   "Linux sistēmā šis pārlūks tur vajadzīgo grafikas funkciju izslēgtu šai videokartei. Adreses joslā ierakstiet chrome://flags, ieslēdziet „Unsafe WebGPU Support“ un „Vulkan“, restartējiet pārlūku un atgriezieties.",
+  "Windows pašlaik neizmanto šī datora videokarti, tāpēc dziesmas izveidot nevar. Instalējiet vai atjauniniet videokartes draiveri (ar Windows Update vai kartes ražotāja vietnē) un restartējiet datoru. Ja tā ir attālā darbvirsma vai virtuāls dators, atveriet šo lapu pašā datorā.",
 ];
 
 export const patterns: string[] = [

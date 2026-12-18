@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Nenhum",
   "O navegador não está usando a placa de vídeo deste computador. Ative “Usar aceleração gráfica quando disponível” nas configurações do navegador e reinicie-o. Em uma área de trabalho remota ou computador virtual, abra esta página no próprio computador.",
   "No Linux, este navegador mantém desativado o recurso gráfico necessário para esta placa de vídeo. Digite chrome://flags na barra de endereço, ative “Unsafe WebGPU Support” e “Vulkan”, reinicie o navegador e volte.",
+  "O Windows não está usando a placa de vídeo deste computador agora, então não é possível criar músicas. Instale ou atualize o driver de vídeo (pelo Windows Update ou no site do fabricante da placa) e reinicie o computador. Em uma área de trabalho remota ou computador virtual, abra esta página no próprio computador.",
 ];
 
 export const patterns: string[] = [

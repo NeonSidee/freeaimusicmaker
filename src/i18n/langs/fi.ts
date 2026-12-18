@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Ei mitään",
   "Selain ei käytä tietokoneen näytönohjainta. Ota käyttöön ”Käytä grafiikkakiihdytystä, kun se on käytettävissä” selaimen asetuksista ja käynnistä se uudelleen. Etätyöpöydällä tai virtuaalikoneella avaa sivu sen sijaan suoraan tietokoneella.",
   "Linuxissa tämä selain pitää tarvittavan grafiikkaominaisuuden pois päältä tälle näytönohjaimelle. Kirjoita osoiteriville chrome://flags, ota käyttöön ”Unsafe WebGPU Support” ja ”Vulkan”, käynnistä selain uudelleen ja palaa.",
+  "Windows ei käytä tämän tietokoneen näytönohjainta juuri nyt, joten kappaleita ei voi tehdä. Asenna tai päivitä näytönohjaimen ajuri (Windows Updaten kautta tai valmistajan sivuilta) ja käynnistä tietokone uudelleen. Etätyöpöydällä tai virtuaalikoneella avaa sivu sen sijaan suoraan tietokoneella.",
 ];
 
 export const patterns: string[] = [

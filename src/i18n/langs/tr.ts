@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Yok",
   "Tarayıcı bu bilgisayarın ekran kartını kullanmıyor. Tarayıcı ayarlarında “Kullanılabilir olduğunda grafik hızlandırmayı kullan” seçeneğini açın ve tarayıcıyı yeniden başlatın. Uzak masaüstü veya sanal bilgisayardaysanız bu sayfayı doğrudan bilgisayarın kendisinde açın.",
   "Linux'ta bu tarayıcı, bu ekran kartı için gereken grafik özelliğini kapalı tutuyor. Adres çubuğuna chrome://flags yazın, “Unsafe WebGPU Support” ve “Vulkan” seçeneklerini açın, tarayıcıyı yeniden başlatıp geri gelin.",
+  "Windows şu anda bu bilgisayarın ekran kartını kullanmıyor, bu yüzden şarkı yapılamıyor. Ekran kartı sürücüsünü (Windows Update üzerinden veya kart üreticisinin sitesinden) kurun ya da güncelleyin ve bilgisayarı yeniden başlatın. Uzak masaüstü veya sanal bilgisayardaysanız bu sayfayı doğrudan bilgisayarın kendisinde açın.",
 ];
 
 export const patterns: string[] = [

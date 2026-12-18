@@ -523,7 +523,9 @@ async function checkGpu() {
       const remote = /Basic Render Driver/i.test(rendererName() || "");
       // Linux with a real card: the browser ships with this switched off for most cards
       const linuxOff = !softGpu && noGraphics && chromium && webgl && /Linux/.test(ua) && !/Android/.test(ua) && /Direct3D/i.test(rendererName() || "") === false;
-      const message = linuxOff
+      const message = remote && !mobile
+        ? "Windows isn't using this computer's graphics card right now, so songs can't be made. Install or update the graphics driver (through Windows Update or from your card maker's website) and restart the computer. On a remote desktop or virtual computer, open this page on the computer itself instead."
+        : linuxOff
         ? "On Linux, this browser keeps the needed graphics feature switched off for this graphics card. Type chrome://flags in the address bar, turn on “Unsafe WebGPU Support” and “Vulkan”, restart the browser and come back."
         : softGpu && !mobile
         ? "The browser isn't using this computer's graphics card. Turn on “Use graphics acceleration when available” in the browser's settings and restart it. On a remote desktop or virtual computer, open this page on the computer itself instead."
@@ -542,7 +544,7 @@ async function checkGpu() {
         reason: linuxOff
           ? "Linux: browser has it switched off"
           : remote
-          ? "Remote desktop or virtual machine"
+          ? "No graphics driver in use (or remote desktop)"
           : softGpu
           ? "No real graphics card (acceleration off, or a bot)"
           : mobile

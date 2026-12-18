@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Geen",
   "De browser gebruikt de grafische kaart van deze computer niet. Zet ‘Grafische versnelling gebruiken indien beschikbaar’ aan in de browserinstellingen en start de browser opnieuw. Bij extern bureaublad of een virtuele computer open je deze pagina op de computer zelf.",
   "Op Linux houdt deze browser de benodigde grafische functie uitgeschakeld voor deze grafische kaart. Typ chrome://flags in de adresbalk, zet ‘Unsafe WebGPU Support’ en ‘Vulkan’ aan, start de browser opnieuw en kom terug.",
+  "Windows gebruikt de grafische kaart van deze computer nu niet, dus er kunnen geen nummers worden gemaakt. Installeer of update het grafische stuurprogramma (via Windows Update of de website van de kaartfabrikant) en start de computer opnieuw op. Bij extern bureaublad of een virtuele computer open je deze pagina op de computer zelf.",
 ];
 
 export const patterns: string[] = [

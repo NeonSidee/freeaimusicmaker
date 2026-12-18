@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Žádný",
   "Prohlížeč nepoužívá grafickou kartu tohoto počítače. V nastavení prohlížeče zapněte „Používat grafickou akceleraci, je-li k dispozici“ a restartujte ho. Na vzdálené ploše nebo virtuálním počítači otevřete stránku raději přímo na počítači.",
   "Na Linuxu má tento prohlížeč potřebnou grafickou funkci pro tuto grafickou kartu vypnutou. Do adresního řádku napište chrome://flags, zapněte „Unsafe WebGPU Support“ a „Vulkan“, restartujte prohlížeč a vraťte se.",
+  "Windows teď nepoužívá grafickou kartu tohoto počítače, takže písně nejde vytvářet. Nainstalujte nebo aktualizujte ovladač grafiky (přes Windows Update nebo z webu výrobce karty) a restartujte počítač. Na vzdálené ploše nebo virtuálním počítači otevřete stránku raději přímo na počítači.",
 ];
 
 export const patterns: string[] = [

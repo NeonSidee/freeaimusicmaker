@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Brak",
   "Przeglądarka nie korzysta z karty graficznej tego komputera. Włącz „Używaj akceleracji grafiki, gdy jest dostępna” w ustawieniach przeglądarki i uruchom ją ponownie. Na pulpicie zdalnym lub komputerze wirtualnym otwórz tę stronę bezpośrednio na komputerze.",
   "W Linuksie ta przeglądarka ma wyłączoną funkcję graficzną potrzebną dla tej karty graficznej. Wpisz chrome://flags w pasku adresu, włącz „Unsafe WebGPU Support” i „Vulkan”, uruchom przeglądarkę ponownie i wróć.",
+  "Windows nie korzysta teraz z karty graficznej tego komputera, więc nie można tworzyć piosenek. Zainstaluj lub zaktualizuj sterownik karty graficznej (przez Windows Update lub ze strony producenta karty) i uruchom komputer ponownie. Na pulpicie zdalnym lub komputerze wirtualnym otwórz tę stronę bezpośrednio na komputerze.",
 ];
 
 export const patterns: string[] = [

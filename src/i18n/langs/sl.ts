@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Brez",
   "Brskalnik ne uporablja grafične kartice tega računalnika. V nastavitvah brskalnika vklopite »Uporabi grafično pospeševanje, ko je na voljo« in ga znova zaženite. Na oddaljenem namizju ali navideznem računalniku stran raje odprite neposredno na računalniku.",
   "V Linuxu ta brskalnik za to grafično kartico ohranja potrebno grafično funkcijo izklopljeno. V naslovno vrstico vpišite chrome://flags, vklopite »Unsafe WebGPU Support« in »Vulkan«, znova zaženite brskalnik in se vrnite.",
+  "Windows trenutno ne uporablja grafične kartice tega računalnika, zato pesmi ni mogoče ustvariti. Namestite ali posodobite gonilnik grafične kartice (prek storitve Windows Update ali s spletne strani proizvajalca kartice) in znova zaženite računalnik. Na oddaljenem namizju ali navideznem računalniku stran raje odprite neposredno na računalniku.",
 ];
 
 export const patterns: string[] = [

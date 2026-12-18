@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Tidak ada",
   "Browser tidak memakai kartu grafis komputer ini. Aktifkan “Gunakan akselerasi grafis jika tersedia” di setelan browser, lalu mulai ulang browser. Jika ini desktop jarak jauh atau komputer virtual, buka halaman ini langsung di komputernya.",
   "Di Linux, browser ini mematikan fitur grafis yang dibutuhkan untuk kartu grafis ini. Ketik chrome://flags di bilah alamat, aktifkan “Unsafe WebGPU Support” dan “Vulkan”, mulai ulang browser, lalu kembali ke sini.",
+  "Windows sedang tidak memakai kartu grafis komputer ini, jadi lagu tidak bisa dibuat. Pasang atau perbarui driver grafis (lewat Windows Update atau situs pembuat kartu) lalu mulai ulang komputer. Jika ini desktop jarak jauh atau komputer virtual, buka halaman ini langsung di komputernya.",
 ];
 
 export const patterns: string[] = [

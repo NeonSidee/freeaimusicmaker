@@ -177,6 +177,7 @@ export const EN: string[] = [
   "None",
   "The browser isn't using this computer's graphics card. Turn on “Use graphics acceleration when available” in the browser's settings and restart it. On a remote desktop or virtual computer, open this page on the computer itself instead.",
   "On Linux, this browser keeps the needed graphics feature switched off for this graphics card. Type chrome://flags in the address bar, turn on “Unsafe WebGPU Support” and “Vulkan”, restart the browser and come back.",
+  "Windows isn't using this computer's graphics card right now, so songs can't be made. Install or update the graphics driver (through Windows Update or from your card maker's website) and restart the computer. On a remote desktop or virtual computer, open this page on the computer itself instead.",
 ];
 
 /** Text with numbers in it, matched in this order. */

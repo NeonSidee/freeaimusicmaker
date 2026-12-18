@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Aucune",
   "Le navigateur n'utilise pas la carte graphique de cet ordinateur. Activez « Utiliser l'accélération graphique si disponible » dans les paramètres du navigateur, puis redémarrez-le. Sur un bureau à distance ou un ordinateur virtuel, ouvrez plutôt cette page directement sur l'ordinateur.",
   "Sous Linux, ce navigateur laisse désactivée la fonction graphique nécessaire pour cette carte graphique. Tapez chrome://flags dans la barre d'adresse, activez « Unsafe WebGPU Support » et « Vulkan », redémarrez le navigateur et revenez.",
+  "Windows n'utilise pas la carte graphique de cet ordinateur en ce moment, donc impossible de créer des chansons. Installez ou mettez à jour le pilote graphique (via Windows Update ou sur le site du fabricant de votre carte) et redémarrez l'ordinateur. Sur un bureau à distance ou un ordinateur virtuel, ouvrez plutôt cette page directement sur l'ordinateur.",
 ];
 
 export const patterns: string[] = [

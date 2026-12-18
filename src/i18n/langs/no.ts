@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Ingen",
   "Nettleseren bruker ikke datamaskinens grafikkort. Slå på «Bruk grafikkakselerasjon når tilgjengelig» i nettleserens innstillinger og start den på nytt. På et eksternt skrivebord eller en virtuell maskin bør du heller åpne siden direkte på datamaskinen.",
   "På Linux holder denne nettleseren den nødvendige grafikkfunksjonen avslått for dette grafikkortet. Skriv chrome://flags i adressefeltet, slå på «Unsafe WebGPU Support» og «Vulkan», start nettleseren på nytt og kom tilbake.",
+  "Windows bruker ikke datamaskinens grafikkort akkurat nå, så sanger kan ikke lages. Installer eller oppdater grafikkdriveren (via Windows Update eller fra kortprodusentens nettside), og start datamaskinen på nytt. På et eksternt skrivebord eller en virtuell maskin bør du heller åpne siden direkte på datamaskinen.",
 ];
 
 export const patterns: string[] = [

@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Nessuna",
   "Il browser non sta usando la scheda grafica di questo computer. Attiva “Usa accelerazione grafica quando disponibile” nelle impostazioni del browser e riavvialo. Con un desktop remoto o un computer virtuale, apri questa pagina direttamente sul computer.",
   "Su Linux questo browser tiene disattivata la funzione grafica necessaria per questa scheda grafica. Scrivi chrome://flags nella barra degli indirizzi, attiva “Unsafe WebGPU Support” e “Vulkan”, riavvia il browser e torna qui.",
+  "Windows in questo momento non usa la scheda grafica di questo computer, quindi non si possono creare canzoni. Installa o aggiorna il driver grafico (tramite Windows Update o dal sito del produttore della scheda) e riavvia il computer. Con un desktop remoto o un computer virtuale, apri questa pagina direttamente sul computer.",
 ];
 
 export const patterns: string[] = [

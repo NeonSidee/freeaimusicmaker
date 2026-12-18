@@ -175,6 +175,7 @@ export const strings: string[] = [
   "Niciuna",
   "Browserul nu folosește placa video a acestui computer. Activează „Folosește accelerarea grafică atunci când este disponibilă” în setările browserului și repornește-l. Pe un desktop la distanță sau un computer virtual, deschide pagina direct pe computer.",
   "Pe Linux, acest browser ține dezactivată funcția grafică necesară pentru această placă video. Scrie chrome://flags în bara de adrese, activează „Unsafe WebGPU Support” și „Vulkan”, repornește browserul și revino.",
+  "Windows nu folosește acum placa video a acestui computer, așa că nu se pot face melodii. Instalează sau actualizează driverul plăcii video (prin Windows Update sau de pe site-ul producătorului plăcii) și repornește computerul. Pe un desktop la distanță sau un computer virtual, deschide pagina direct pe computer.",
 ];
 
 export const patterns: string[] = [
