@@ -2511,3 +2511,8 @@ textarea {
 .langs a:hover {
   text-decoration: underline;
 }
+
+/* A gentle shake when someone presses Make on a computer that can't */
+@keyframes nudge { 0%, 100% { transform: none; } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.nudge { animation: nudge 0.3s ease 2; }
+@media (prefers-reduced-motion: reduce) { .nudge { animation: none; } }

@@ -484,6 +484,8 @@ $<HTMLButtonElement>("surprise").addEventListener("click", () => {
 // ---------- graphics card check ----------
 
 let gpuSupported = false;
+// What the graphics check found, shown again (not replaced) when someone presses Make anyway
+let gpuProblem: [string, string] | null = null;
 async function checkGpu() {
   const ua = navigator.userAgent;
   const mobile = PHONE;
@@ -538,7 +540,8 @@ async function checkGpu() {
           : chromium
           ? "Graphics acceleration is turned off in this browser, so it can't make songs. Turn on “Use graphics acceleration when available” in the browser's settings, restart the browser and come back. If it's already on, update the browser and your graphics driver."
           : `This browser can't make songs on this computer yet. ${browserAdvice}`;
-      showError(message, `${reasons} ${report.adapter?.label ?? ""} ${ua}`);
+      gpuProblem = [message, `${reasons} ${report.adapter?.label ?? ""} ${ua}`];
+      showError(...gpuProblem);
       track("gpu", {
         ok: false,
         reason: linuxOff
@@ -709,7 +712,12 @@ function startJobs(jobs: Omit<Job, "started">[], source = "form") {
   }
   jobs = jobs.map((job) => (job.settings.model === "standard" ? job : { ...job, settings: { ...job.settings, model: "standard" } }));
   if (!gpuSupported) {
-    showError("This browser or computer can't make songs. See the note at the top of the page.");
+    if (gpuProblem) showError(...gpuProblem);
+    else showError("This browser or computer can't make songs. See the note at the top of the page.");
+    errorEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    errorEl.classList.remove("nudge");
+    void errorEl.offsetWidth;
+    errorEl.classList.add("nudge");
     return;
   }
   if (activeJob) return;
