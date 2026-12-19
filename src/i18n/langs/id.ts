@@ -177,7 +177,7 @@ export const strings: string[] = [
   "Di Linux, browser ini mematikan fitur grafis yang dibutuhkan untuk kartu grafis ini. Ketik chrome://flags di bilah alamat, aktifkan “Unsafe WebGPU Support” dan “Vulkan”, mulai ulang browser, lalu kembali ke sini.",
   "Windows sedang tidak memakai kartu grafis komputer ini, jadi lagu tidak bisa dibuat. Pasang atau perbarui driver grafis (lewat Windows Update atau situs pembuat kartu) lalu mulai ulang komputer. Jika ini desktop jarak jauh atau komputer virtual, buka halaman ini langsung di komputernya.",
   "Dengan membuat lagu, kamu menyetujui ketentuannya.",
-  "Dibuat dengan ACE Music",
+  "Didukung oleh ACE Music",
   "AI musik yang lebih baru. Perlu Chrome atau Edge di komputer.",
   "Belum tersedia di ponsel. Gunakan komputer dengan Chrome atau Edge.",
   "Perlu Chrome atau Edge versi lebih baru di komputer.",

@@ -177,7 +177,7 @@ export const strings: string[] = [
   "Na Linuxe má tento prehliadač potrebnú grafickú funkciu pre túto grafickú kartu vypnutú. Do riadka adresy napíšte chrome://flags, zapnite „Unsafe WebGPU Support“ a „Vulkan“, reštartujte prehliadač a vráťte sa.",
   "Windows teraz nepoužíva grafickú kartu tohto počítača, takže piesne sa nedajú vytvárať. Nainštalujte alebo aktualizujte ovládač grafiky (cez Windows Update alebo z webu výrobcu karty) a reštartujte počítač. Na vzdialenej ploche alebo virtuálnom počítači otvorte stránku radšej priamo na počítači.",
   "Vytvorením piesne súhlasíte s podmienkami.",
-  "Vytvorené s ACE Music",
+  "Beží na ACE Music",
   "Novšia hudobná AI. Potrebuje Chrome alebo Edge na počítači.",
   "Zatiaľ nie na telefónoch. Použite počítač s Chrome alebo Edge.",
   "Potrebuje novší Chrome alebo Edge na počítači.",

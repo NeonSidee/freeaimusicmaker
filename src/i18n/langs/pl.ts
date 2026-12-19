@@ -177,7 +177,7 @@ export const strings: string[] = [
   "W Linuksie ta przeglądarka ma wyłączoną funkcję graficzną potrzebną dla tej karty graficznej. Wpisz chrome://flags w pasku adresu, włącz „Unsafe WebGPU Support” i „Vulkan”, uruchom przeglądarkę ponownie i wróć.",
   "Windows nie korzysta teraz z karty graficznej tego komputera, więc nie można tworzyć piosenek. Zainstaluj lub zaktualizuj sterownik karty graficznej (przez Windows Update lub ze strony producenta karty) i uruchom komputer ponownie. Na pulpicie zdalnym lub komputerze wirtualnym otwórz tę stronę bezpośrednio na komputerze.",
   "Tworząc piosenkę, akceptujesz warunki.",
-  "Stworzone z ACE Music",
+  "Napędzane przez ACE Music",
   "Nowsza muzyczna SI. Wymaga Chrome lub Edge na komputerze.",
   "Jeszcze nie na telefonach. Użyj komputera z Chrome lub Edge.",
   "Wymaga nowszej wersji Chrome lub Edge na komputerze.",

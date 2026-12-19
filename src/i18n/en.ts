@@ -179,7 +179,7 @@ export const EN: string[] = [
   "On Linux, this browser keeps the needed graphics feature switched off for this graphics card. Type chrome://flags in the address bar, turn on “Unsafe WebGPU Support” and “Vulkan”, restart the browser and come back.",
   "Windows isn't using this computer's graphics card right now, so songs can't be made. Install or update the graphics driver (through Windows Update or from your card maker's website) and restart the computer. On a remote desktop or virtual computer, open this page on the computer itself instead.",
   "By making a song you agree to the terms.",
-  "Made with ACE Music",
+  "Powered by ACE Music",
   "Newer music AI. Needs Chrome or Edge on a computer.",
   "Not on phones yet. Use a computer with Chrome or Edge.",
   "Needs a newer Chrome or Edge on a computer.",

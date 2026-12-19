@@ -177,7 +177,7 @@ export const strings: string[] = [
   "På Linux håller den här webbläsaren den grafikfunktion som behövs avstängd för det här grafikkortet. Skriv chrome://flags i adressfältet, slå på ”Unsafe WebGPU Support” och ”Vulkan”, starta om webbläsaren och kom tillbaka.",
   "Windows använder inte datorns grafikkort just nu, så låtar kan inte skapas. Installera eller uppdatera grafikdrivrutinen (via Windows Update eller kortets tillverkares webbplats) och starta om datorn. På ett fjärrskrivbord eller en virtuell dator, öppna sidan direkt på datorn i stället.",
   "Genom att skapa en låt godkänner du villkoren.",
-  "Skapad med ACE Music",
+  "Drivs av ACE Music",
   "Nyare musik-AI. Kräver Chrome eller Edge på en dator.",
   "Inte på mobiler än. Använd en dator med Chrome eller Edge.",
   "Kräver en nyare Chrome eller Edge på en dator.",

@@ -177,7 +177,7 @@ export const strings: string[] = [
   "Linuxissa tämä selain pitää tarvittavan grafiikkaominaisuuden pois päältä tälle näytönohjaimelle. Kirjoita osoiteriville chrome://flags, ota käyttöön ”Unsafe WebGPU Support” ja ”Vulkan”, käynnistä selain uudelleen ja palaa.",
   "Windows ei käytä tämän tietokoneen näytönohjainta juuri nyt, joten kappaleita ei voi tehdä. Asenna tai päivitä näytönohjaimen ajuri (Windows Updaten kautta tai valmistajan sivuilta) ja käynnistä tietokone uudelleen. Etätyöpöydällä tai virtuaalikoneella avaa sivu sen sijaan suoraan tietokoneella.",
   "Tekemällä kappaleen hyväksyt käyttöehdot.",
-  "Tehty ACE Musicilla",
+  "Voimanlähteenä ACE Music",
   "Uudempi musiikkitekoäly. Vaatii tietokoneella Chromen tai Edgen.",
   "Ei vielä puhelimilla. Käytä tietokonetta, jossa on Chrome tai Edge.",
   "Vaatii tietokoneella uudemman Chromen tai Edgen.",

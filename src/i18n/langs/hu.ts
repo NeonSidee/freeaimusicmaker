@@ -177,7 +177,7 @@ export const strings: string[] = [
   "Linuxon ez a böngésző kikapcsolva tartja a szükséges grafikus funkciót ehhez a videokártyához. Írd be a címsorba: chrome://flags, kapcsold be az „Unsafe WebGPU Support” és a „Vulkan” beállítást, indítsd újra a böngészőt, és térj vissza.",
   "A Windows most nem használja a számítógép videokártyáját, ezért nem lehet dalokat készíteni. Telepítsd vagy frissítsd a videokártya-illesztőprogramot (a Windows Update-tel vagy a kártya gyártójának oldaláról), és indítsd újra a számítógépet. Távoli asztalon vagy virtuális gépen inkább közvetlenül a számítógépen nyisd meg az oldalt.",
   "A dal elkészítésével elfogadod a feltételeket.",
-  "Készült: ACE Music",
+  "Az ACE Music hajtja",
   "Újabb zenei MI. Számítógépen Chrome vagy Edge kell hozzá.",
   "Telefonon még nem elérhető. Használj Chrome-os vagy Edge-es számítógépet.",
   "Számítógépen újabb Chrome vagy Edge kell hozzá.",

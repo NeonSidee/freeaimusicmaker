@@ -177,7 +177,7 @@ export const strings: string[] = [
   "No Linux, este navegador mantém desativado o recurso gráfico necessário para esta placa de vídeo. Digite chrome://flags na barra de endereço, ative “Unsafe WebGPU Support” e “Vulkan”, reinicie o navegador e volte.",
   "O Windows não está usando a placa de vídeo deste computador agora, então não é possível criar músicas. Instale ou atualize o driver de vídeo (pelo Windows Update ou no site do fabricante da placa) e reinicie o computador. Em uma área de trabalho remota ou computador virtual, abra esta página no próprio computador.",
   "Ao criar uma música, você aceita os termos.",
-  "Feito com ACE Music",
+  "Com tecnologia ACE Music",
   "IA musical mais nova. Precisa do Chrome ou Edge em um computador.",
   "Ainda não em celulares. Use um computador com Chrome ou Edge.",
   "Precisa de um Chrome ou Edge mais recente em um computador.",

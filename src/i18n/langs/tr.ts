@@ -177,7 +177,7 @@ export const strings: string[] = [
   "Linux'ta bu tarayıcı, bu ekran kartı için gereken grafik özelliğini kapalı tutuyor. Adres çubuğuna chrome://flags yazın, “Unsafe WebGPU Support” ve “Vulkan” seçeneklerini açın, tarayıcıyı yeniden başlatıp geri gelin.",
   "Windows şu anda bu bilgisayarın ekran kartını kullanmıyor, bu yüzden şarkı yapılamıyor. Ekran kartı sürücüsünü (Windows Update üzerinden veya kart üreticisinin sitesinden) kurun ya da güncelleyin ve bilgisayarı yeniden başlatın. Uzak masaüstü veya sanal bilgisayardaysanız bu sayfayı doğrudan bilgisayarın kendisinde açın.",
   "Şarkı yaparak şartları kabul etmiş olursunuz.",
-  "ACE Music ile yapıldı",
+  "ACE Music ile güçlendirildi",
   "Daha yeni müzik yapay zekâsı. Bilgisayarda Chrome veya Edge gerekir.",
   "Henüz telefonlarda yok. Chrome veya Edge olan bir bilgisayar kullanın.",
   "Bilgisayarda daha yeni bir Chrome veya Edge gerekir.",

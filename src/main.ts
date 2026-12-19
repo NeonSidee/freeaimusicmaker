@@ -1952,7 +1952,7 @@ function buildSong(song: SavedSong): SongNode {
     credit.href = "https://acemusic.ai";
     credit.target = "_blank";
     credit.rel = "noopener";
-    credit.textContent = "Made with ACE Music";
+    credit.textContent = "Powered by ACE Music";
     mid.append(credit);
   }
   actions.insertBefore(mid, againButton);

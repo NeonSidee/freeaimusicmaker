@@ -177,7 +177,7 @@ export const strings: string[] = [
   "Unter Linux lässt dieser Browser die nötige Grafikfunktion für diese Grafikkarte ausgeschaltet. Gib chrome://flags in die Adressleiste ein, schalte „Unsafe WebGPU Support“ und „Vulkan“ ein, starte den Browser neu und komm zurück.",
   "Windows nutzt die Grafikkarte dieses Computers gerade nicht, daher können keine Songs erstellt werden. Installiere oder aktualisiere den Grafiktreiber (über Windows Update oder die Website des Kartenherstellers) und starte den Computer neu. Bei Remote-Desktop oder einem virtuellen Computer öffne die Seite direkt am Computer.",
   "Wenn du einen Song erstellst, stimmst du den Bedingungen zu.",
-  "Erstellt mit ACE Music",
+  "Unterstützt von ACE Music",
   "Neuere Musik-KI. Braucht Chrome oder Edge auf einem Computer.",
   "Noch nicht auf Handys. Nutze einen Computer mit Chrome oder Edge.",
   "Braucht ein neueres Chrome oder Edge auf einem Computer.",

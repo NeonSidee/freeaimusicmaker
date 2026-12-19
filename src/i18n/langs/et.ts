@@ -177,7 +177,7 @@ export const strings: string[] = [
   "Linuxis hoiab see brauser vajaliku graafikafunktsiooni selle graafikakaardi jaoks välja lülitatuna. Kirjuta aadressiribale chrome://flags, lülita sisse „Unsafe WebGPU Support“ ja „Vulkan“, taaskäivita brauser ja tule tagasi.",
   "Windows ei kasuta praegu selle arvuti graafikakaarti, seega laule teha ei saa. Paigalda või uuenda graafikadraiver (Windows Update'i kaudu või kaardi tootja veebilehelt) ja taaskäivita arvuti. Kaugtöölaual või virtuaalarvutis ava see leht hoopis arvutis endas.",
   "Laulu tehes nõustud tingimustega.",
-  "Tehtud ACE Musicuga",
+  "Toetab ACE Music",
   "Uuem muusika tehisintellekt. Vajab arvutis Chrome'i või Edge'i.",
   "Telefonides veel ei tööta. Kasuta arvutit Chrome'i või Edge'iga.",
   "Vajab arvutis uuemat Chrome'i või Edge'i.",

@@ -177,7 +177,7 @@ export const strings: string[] = [
   "Linux sistēmā šis pārlūks tur vajadzīgo grafikas funkciju izslēgtu šai videokartei. Adreses joslā ierakstiet chrome://flags, ieslēdziet „Unsafe WebGPU Support“ un „Vulkan“, restartējiet pārlūku un atgriezieties.",
   "Windows pašlaik neizmanto šī datora videokarti, tāpēc dziesmas izveidot nevar. Instalējiet vai atjauniniet videokartes draiveri (ar Windows Update vai kartes ražotāja vietnē) un restartējiet datoru. Ja tā ir attālā darbvirsma vai virtuāls dators, atveriet šo lapu pašā datorā.",
   "Veidojot dziesmu, jūs piekrītat noteikumiem.",
-  "Veidots ar ACE Music",
+  "Darbina ACE Music",
   "Jaunāks mūzikas MI. Vajag Chrome vai Edge datorā.",
   "Telefonos vēl nav pieejams. Izmantojiet datoru ar Chrome vai Edge.",
   "Vajag jaunāku Chrome vai Edge datorā.",

@@ -177,7 +177,7 @@ export const strings: string[] = [
   "在 Linux 上，此浏览器默认关闭了这块显卡所需的图形功能。请在地址栏输入 chrome://flags，开启“Unsafe WebGPU Support”和“Vulkan”，重启浏览器后再回来。",
   "Windows 目前没有使用这台电脑的显卡，所以无法制作歌曲。请安装或更新显卡驱动（通过 Windows 更新或显卡厂商官网），然后重启电脑。如果是远程桌面或虚拟电脑，请直接在电脑本机上打开此页面。",
   "制作歌曲即表示你同意使用条款。",
-  "由 ACE Music 制作",
+  "由 ACE Music 提供支持",
   "更新的音乐 AI。需要电脑上的 Chrome 或 Edge。",
   "暂不支持手机。请使用装有 Chrome 或 Edge 的电脑。",
   "需要电脑上更新版本的 Chrome 或 Edge。",
