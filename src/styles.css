@@ -1355,6 +1355,11 @@ input[type="range"]::-moz-range-thumb {
   min-width: 0;
   text-align: center;
 }
+.song .actions .song-mid .song-credit,
+.song .actions .song-mid .song-seed {
+  font-size: 11px;
+  line-height: 1.3;
+}
 .song .actions .song-mid + .song-btn.push-right {
   margin-left: 0;
 }
