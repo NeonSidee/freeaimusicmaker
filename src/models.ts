@@ -22,7 +22,7 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     id: "flash",
     name: "Flash",
     detail: "Newer music AI. Needs Chrome or Edge on a computer.",
-    approxBytes: 2.66e9, // browsers cap GPU buffers at 2 GiB, so the smaller set (1.027 + 1.269 + 0.362 GB) is what nearly everyone gets
+    approxBytes: 3.93e9, // the full set on every computer: 1.547 + 2.021 + 0.362 GB
   },
   hq: {
     id: "hq",

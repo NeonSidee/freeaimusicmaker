@@ -56,12 +56,17 @@ async function plan(tune: Tuning["flash"], tier: Tuning["tier"] = "low"): Promis
       const info: { vendor?: string } = (adapter as (GPUAdapter & { info?: { vendor?: string } }) | null | undefined)?.info ?? {};
       const discrete = info.vendor === "nvidia" || info.vendor === "amd";
       // Every file of the full set fits within the 2 GiB a browser allows for one GPU buffer
-      p = {
-        files: discrete ? "desktop" : "mobile",
-        lmLight: !discrete,
-        ditLight: !discrete,
-        together: discrete && (tier === "max" || tier === "high"),
-      };
+      if (adapter) {
+        // The full files everywhere: the cut-down ones sound noticeably worse. Smaller graphics
+        // chips load one model at a time and render the audio in short pieces, so no single
+        // job runs long enough for the driver to reset it.
+        p = {
+          files: "desktop",
+          lmLight: false,
+          ditLight: !discrete,
+          together: discrete && (tier === "max" || tier === "high"),
+        };
+      }
     } catch {
       /* keep the safe plan */
     }

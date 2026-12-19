@@ -17,7 +17,7 @@ import { track } from "./track";
 
 // Phones and tablets get a lighter way of working (see "phones" further down)
 const PHONE = isPhone();
-const FLASH_OPEN = false;
+const FLASH_OPEN = true;
 if (new URLSearchParams(location.search).has("flash")) localStorage.setItem("songgen:flashtest", "1");
 const PHONE_MAX_SECONDS = 120;
 // Measured: Whisper encoder 425 MB + decoder 334 MB + tokenizer, and the voice separator 181 MB
@@ -94,19 +94,15 @@ for (const model of Object.values(MODELS)) {
   const name = document.createElement("strong");
   name.textContent = model.name;
   const detail = document.createElement("span");
-  detail.textContent = PHONE && model.id === "standard" ? "Free, and made right here on this device. Takes a few minutes on a phone." : model.detail;
+  detail.textContent = model.detail;
   label.append(input, name, detail);
+  // Flash is the music AI; Standard is only the stand-in for computers that can't run it.
+  // Neither is a choice on the page: the site picks.
+  if (model.id === "standard") label.hidden = true;
   if (model.id === "flash") {
     label.id = "flash-option";
-    const ok = flashSupported();
-    if (!FLASH_OPEN && localStorage.getItem("songgen:flashtest") !== "1") label.hidden = true;
-    if (!ok) {
-      input.disabled = true;
-      label.classList.add("is-soon");
-      detail.textContent = PHONE ? "Not on phones yet. Use a computer with Chrome or Edge." : "Needs a newer Chrome or Edge on a computer.";
-    } else if (localStorage.getItem("songgen:model") === "flash") {
-      input.checked = true;
-    }
+    label.hidden = true;
+    if (flashSupported() && localStorage.getItem("songgen:engine") !== "standard") input.checked = true;
   }
   if (model.id === "hq") {
     // Coming later as Premium: shown, not choosable, with a waitlist
@@ -201,7 +197,6 @@ function selectedModel(): ModelId {
 /** Flash needs WebAssembly that can wait on the graphics card (JSPI) and 64-bit memory, which only newer Chrome and Edge have. */
 function flashSupported(): boolean {
   if (PHONE) return false;
-  // Hidden until it has been tested on real computers: ?flash turns it on in this browser
   if (!FLASH_OPEN && localStorage.getItem("songgen:flashtest") !== "1") return false;
   try {
     if (!("Suspending" in WebAssembly)) return false;
@@ -909,7 +904,7 @@ function onWorkerMessage(message: FromWorker) {
         // Flash didn't work on this computer: make the same song with the standard AI instead
         const job = activeJob;
         track("flash_fallback", { seconds: job.settings.durationSeconds, message: message.message.slice(0, 200), ms: Math.round(performance.now() - job.started) });
-        localStorage.setItem("songgen:model", "standard");
+        localStorage.setItem("songgen:engine", "standard");
         const standard = modelOptions.querySelector<HTMLInputElement>('input[value="standard"]');
         if (standard) standard.checked = true;
         const toStandard = (j: Omit<Job, "started">) => ({ ...j, settings: { ...j.settings, model: "standard" as ModelId } });
