@@ -1132,11 +1132,12 @@ let warmed = false;
 const lightDevice = () => PHONE || memoryTier() === "low" || memoryTier() === "mid";
 function scheduleRelease() {
   window.clearTimeout(releaseTimer);
-  if (!worker || activeJob) return;
+  if ((!worker && !flashWorker) || activeJob) return;
   releaseTimer = window.setTimeout(
     () => {
       if (activeJob) return;
       worker?.postMessage({ type: "release" } satisfies ToWorker);
+      flashWorker?.postMessage({ type: "release" } satisfies ToWorker);
       warmed = false; // the next visit to the form warms it again
     },
     // Devices whose graphics memory is the computer's own memory (laptops, Macs) give it back quickly

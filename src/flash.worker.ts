@@ -52,8 +52,8 @@ async function plan(tune: Tuning["flash"]): Promise<Plan> {
       const adapter = await gpu?.requestAdapter({ powerPreference: "high-performance" });
       const info: { vendor?: string } = (adapter as (GPUAdapter & { info?: { vendor?: string } }) | null | undefined)?.info ?? {};
       const discrete = info.vendor === "nvidia" || info.vendor === "amd";
-      const big = (adapter?.limits.maxBufferSize ?? 0) > 2 * 1024 ** 3;
-      p = { files: big && discrete ? "desktop" : "mobile", lmLight: !(big && discrete), ditLight: !discrete };
+      // Every file of the full set fits within the 2 GiB a browser allows for one GPU buffer
+      p = { files: discrete ? "desktop" : "mobile", lmLight: !discrete, ditLight: !discrete };
     } catch {
       /* keep the safe plan */
     }
@@ -161,48 +161,108 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
   stage("downloads.done");
   if (cancelled) throw new Error("Cancelled");
 
-  // 2. The music language model plans the song and writes its musical outline
+  // 2. The language model plans the song and writes its music tokens; the audio model starts
+  // on each 30-second window as soon as its tokens are written. Both stay loaded for the next song.
   const text = settings.instrumental ? "" : settings.lyrics;
   const duration = Math.max(10, Math.min(180, settings.durationSeconds));
   stage("lm.load");
-  const lm = await runWorker<{ musicTokens: Int32Array; promptIds: Int32Array; lyricIds: Int32Array; meta: { duration: number } }>(
-    "/flash/workers/lm-worker.js",
-    { type: "run", caption: caption(settings), lyrics: text, duration, seed, loopDepth: settings.fast ? 1 : 2, lmFile: files[0]!.name, mobileMode: p.lmLight },
-    (m) => {
+  const lmW = helper("lm");
+  const auW = helper("audio");
+  const audio = await new Promise<{ pcm: Float32Array; sampleRate: number; channels: number }>((resolve, reject) => {
+    let lmDone = false;
+    let written = 0;
+    let budget = Math.floor(duration * 25);
+    const fail = (m: Record<string, unknown>) => {
+      lmW.onmessage = null;
+      auW.onmessage = null;
+      lmW.postMessage({ type: "cancel" });
+      auW.postMessage({ type: "cancel" });
+      reject(new Error(cancelled ? "Cancelled" : String(m.error)));
+    };
+    lmW.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
+      const m = event.data;
       if (m.type === "status" && m.phase === "lm_plan") stage("lm.cot", 0, 1);
-      else if (m.type === "status" && m.phase === "lm_music") stage("lm.codes", 0, Math.floor(duration * 25));
-      else if (m.type === "token_progress" && m.isMusic) stage("lm.codes", Number(m.count), Number(m.limit));
-      else if (m.type === "token_progress") stage("lm.cot", Math.min(1, Number(m.count) / 300), 1);
-    },
-  );
-  if (cancelled) throw new Error("Cancelled");
-
-  // 3. The audio model turns the outline into sound, then the decoder into a waveform
-  stage("conditioning");
-  const audio = await runWorker<{ pcm: Float32Array; sampleRate: number; channels: number }>(
-    "/flash/workers/audio-worker.js",
-    {
-      type: "run",
-      musicTokens: lm.musicTokens,
-      promptIds: lm.promptIds,
-      lyricIds: lm.lyricIds,
-      seed,
-      steps: settings.fast ? 8 : 12,
-      ditFile: files[1]!.name,
-      mobileMode: p.ditLight,
-    },
-    (m) => {
-      if (m.type === "dit_step") {
+      else if (m.type === "token_progress" && !m.isMusic) stage("lm.cot", Math.min(1, Number(m.count) / 300), 1);
+      else if (m.type === "cond") {
+        budget = Number(m.total);
+        stage("lm.codes", 0, budget);
+        auW.postMessage(
+          {
+            type: "begin",
+            promptIds: m.promptIds,
+            lyricIds: m.lyricIds,
+            total: budget,
+            seed,
+            steps: settings.fast ? 8 : 12,
+            ditFile: files[1]!.name,
+            mobileMode: p.ditLight,
+            keepLoaded: !p.ditLight,
+          },
+          [(m.promptIds as Int32Array).buffer, (m.lyricIds as Int32Array).buffer],
+        );
+      } else if (m.type === "tokens") {
+        const ids = m.ids as Int32Array;
+        written += ids.length;
+        auW.postMessage({ type: "tokens", ids }, [ids.buffer]);
+        stage("lm.codes", written, budget);
+      } else if (m.type === "done") {
+        lmDone = true;
+        auW.postMessage({ type: "end" });
+      } else if (m.type === "error") fail(m);
+    };
+    auW.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
+      const m = event.data;
+      if (m.type === "dit_step" && lmDone) {
         const windows = Number(m.totalWindows) || 1;
         const steps = Number(m.totalSteps) || 1;
         stage("flash.dit", (Number(m.window) - 1) * steps + Number(m.step), windows * steps);
       } else if (m.type === "status" && (m.phase === "dec_load" || m.phase === "dec_run")) stage("vae", m.phase === "dec_run" ? 1 : 0, 2);
       else if (m.type === "dec_progress") stage("vae", Number(m.done), Number(m.total));
-    },
-    [lm.musicTokens.buffer, lm.promptIds.buffer, lm.lyricIds.buffer],
-  );
+      else if (m.type === "done") {
+        lmW.onmessage = null;
+        auW.onmessage = null;
+        resolve(m as unknown as { pcm: Float32Array; sampleRate: number; channels: number });
+      } else if (m.type === "error") fail(m);
+    };
+    lmW.postMessage({
+      type: "run",
+      caption: caption(settings),
+      lyrics: text,
+      duration,
+      seed,
+      loopDepth: settings.fast ? 1 : 2,
+      lmFile: files[0]!.name,
+      mobileMode: p.lmLight,
+    });
+  });
+  if (cancelled) throw new Error("Cancelled");
+  // Phones and small graphics chips can't keep both models loaded
+  if (p.lmLight) release();
   const wav = wavBlob(audio.pcm, audio.sampleRate, audio.channels);
   post({ type: "done", jobId, seed, durationSeconds: audio.pcm.length / audio.channels / audio.sampleRate, wav });
+}
+
+/** The two model workers live between songs so the models stay loaded. */
+const helpers: Partial<Record<"lm" | "audio", Worker>> = {};
+function helper(kind: "lm" | "audio"): Worker {
+  let w = helpers[kind];
+  if (!w) {
+    w = new Worker(new URL(kind === "lm" ? "/flash/workers/lm-stream.js" : "/flash/workers/audio-stream.js", self.location.origin), { type: "module" });
+    w.onerror = (event) => {
+      // A crashed helper takes its model with it; the next song starts a fresh one
+      helpers[kind]?.terminate();
+      delete helpers[kind];
+      post({ type: "error", jobId: running ?? "", message: event.message || "Flash worker failed" });
+    };
+    helpers[kind] = w;
+  }
+  return w;
+}
+function release() {
+  for (const kind of ["lm", "audio"] as const) {
+    helpers[kind]?.terminate();
+    delete helpers[kind];
+  }
 }
 
 let running: string | undefined;
@@ -211,9 +271,15 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
   if (message.type === "cancel") {
     cancelled = true;
     current?.postMessage({ type: "cancel" });
+    helpers.lm?.postMessage({ type: "cancel" });
+    helpers.audio?.postMessage({ type: "cancel" });
     return;
   }
-  if (message.type === "release" || message.type === "warm") return;
+  if (message.type === "release") {
+    if (!running) release();
+    return;
+  }
+  if (message.type === "warm") return;
   if (message.type === "clearCache") {
     try {
       const root = await navigator.storage.getDirectory();
