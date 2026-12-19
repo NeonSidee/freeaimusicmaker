@@ -2578,8 +2578,8 @@ textarea {
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  color: var(--ink);
-  opacity: 0.8;
+  color: var(--brand-light, #8d85ef);
+  opacity: 1;
   text-decoration: none;
   transition: opacity 150ms, color 150ms;
 }
@@ -2595,7 +2595,7 @@ textarea {
 .fine-print .terms-link:hover {
   opacity: 1;
   text-decoration: none;
-  color: var(--brand-light, #8d85ef);
+  color: var(--ink);
 }
 .fine-print a:hover {
   opacity: 1;
