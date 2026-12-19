@@ -1845,6 +1845,10 @@ input[type="range"]::-moz-range-thumb {
 .model-option.is-soon > input[type="radio"] {
   display: none;
 }
+.field .model-option.is-soon {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px 16px;
+}
 .model-option.is-soon strong {
   color: var(--ink);
 }
