@@ -1843,10 +1843,13 @@ input[type="range"]::-moz-range-thumb {
 }
 /* Nothing to pick yet, so no dead radio button */
 .model-option.is-soon > input[type="radio"] {
-  display: none;
+  visibility: hidden;
+  width: 0;
+  margin: 0;
 }
 .field .model-option.is-soon {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: 0 minmax(0, 1fr);
+  column-gap: 0;
   padding: 14px 16px;
 }
 .model-option.is-soon strong {
