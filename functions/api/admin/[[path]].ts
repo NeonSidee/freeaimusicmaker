@@ -235,6 +235,11 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     return json({ ok: true });
   }
 
+  if (path === "reports" && method === "GET") {
+    await ensureSchema(env);
+    return json((await env.DB.prepare("SELECT id, created, message, contact, country FROM reports ORDER BY created DESC LIMIT 500").all()).results);
+  }
+
   if (path === "waitlist" && method === "GET") {
     await ensureSchema(env);
     return json((await env.DB.prepare("SELECT email, created, country, source FROM waitlist ORDER BY created DESC LIMIT 5000").all()).results);

@@ -14,6 +14,7 @@ export default defineConfig({
         admin: resolve(__dirname, "admin.html"),
         ...Object.fromEntries(LANGS.map((l) => [l, resolve(__dirname, `${l}/index.html`)])),
         howItWorks: resolve(__dirname, "how-it-works/index.html"),
+        terms: resolve(__dirname, "terms/index.html"),
         blogNoSignup: resolve(__dirname, "blog/free-ai-music-no-signup/index.html"),
       },
     },

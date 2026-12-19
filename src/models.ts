@@ -1,7 +1,7 @@
 // Which checkpoints the site offers. Revisions are pinned so a cached
 // download is never mixed with files from a newer upload.
 
-export type ModelId = "standard" | "hq";
+export type ModelId = "standard" | "flash" | "hq";
 
 export interface ModelInfo {
   readonly id: ModelId;
@@ -17,6 +17,12 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     name: "Standard",
     detail: "Fast, and works on most gaming laptops and newer Macs.",
     approxBytes: 5.072e9, // measured: 1.103 GB shared + 3.969 GB of the music model actually read
+  },
+  flash: {
+    id: "flash",
+    name: "Flash",
+    detail: "Newer music AI. Needs Chrome or Edge on a computer.",
+    approxBytes: 3.93e9, // the three in-browser files: 1.547 + 2.021 + 0.362 GB
   },
   hq: {
     id: "hq",

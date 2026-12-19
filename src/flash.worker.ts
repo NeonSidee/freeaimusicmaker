@@ -1,0 +1,230 @@
+// Runs ACE Music v1 Flash in the visitor's browser, speaking the same messages
+// as the main engine worker so the page treats both the same way.
+// The heavy lifting is done by the ace-open-music WebAssembly + WebGPU build
+// (public/flash, Apache-2.0): a download worker that saves the model to this
+// device, a worker for the music language model and one for the audio.
+// Each part runs in its own worker that is closed before the next one starts,
+// so only one part sits in graphics memory at a time.
+import type { FromWorker, SongSettings, ToWorker } from "./protocol";
+
+/** Pinned copy of the in-browser model files on Hugging Face. */
+const FLASH_BASE = "https://huggingface.co/pjhauser/ace-music-v1-flash-webgpu-gguf/resolve/main";
+const FOLDER = "ace-music-v1-flash";
+
+interface ModelFile {
+  readonly key: string;
+  readonly name: string;
+  readonly size: number;
+}
+const PROFILES: Record<"desktop" | "mobile", readonly ModelFile[]> = {
+  desktop: [
+    { key: "lm", name: "lm-Q4_K_M.gguf", size: 1547020160 },
+    { key: "dit", name: "dit-Q4_K.gguf", size: 2020739872 },
+    { key: "decoder", name: "audio-decoder-f16.gguf", size: 362271648 },
+  ],
+  mobile: [
+    { key: "lm", name: "lm-mobile-Q2_K.gguf", size: 1026615008 },
+    { key: "dit", name: "dit-mobile-Q3_K.gguf", size: 1269435168 },
+    { key: "decoder", name: "audio-decoder-f16.gguf", size: 362271648 },
+  ],
+};
+
+const post = (message: FromWorker, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(message, transfer);
+
+let current: Worker | undefined;
+let cancelled = false;
+
+/** Phones and graphics chips that share memory get the lighter files and smaller steps. */
+async function lightMode(): Promise<boolean> {
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
+  try {
+    const gpu = (navigator as Navigator & { gpu?: GPU }).gpu;
+    const adapter = await gpu?.requestAdapter({ powerPreference: "high-performance" });
+    if (!adapter) return true;
+    const info = (adapter as GPUAdapter & { info?: { vendor?: string } }).info ?? {};
+    const big = adapter.limits.maxBufferSize > 2 * 1024 ** 3;
+    return !(big && (info.vendor === "nvidia" || info.vendor === "amd"));
+  } catch {
+    return true;
+  }
+}
+
+async function folder(): Promise<FileSystemDirectoryHandle> {
+  const root = await navigator.storage.getDirectory();
+  return root.getDirectoryHandle(FOLDER, { create: true });
+}
+
+/** Run one helper worker until it says done; everything else it says goes to onMessage. */
+function runWorker<T>(path: string, message: unknown, onMessage: (m: Record<string, unknown>) => void, transfer: Transferable[] = []): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL(path, self.location.origin), { type: "module" });
+    current = w;
+    w.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
+      const m = event.data;
+      if (m.type === "done") {
+        w.terminate();
+        if (current === w) current = undefined;
+        resolve(m as T);
+      } else if (m.type === "error") {
+        w.terminate();
+        if (current === w) current = undefined;
+        reject(new Error(cancelled || m.aborted ? "Cancelled" : String(m.error)));
+      } else {
+        onMessage(m);
+      }
+    };
+    w.onerror = (event) => {
+      w.terminate();
+      if (current === w) current = undefined;
+      reject(new Error(event.message || "Flash worker failed"));
+    };
+    w.postMessage(message, transfer);
+  });
+}
+
+function wavBlob(pcm: Float32Array, sampleRate: number, channels: number): Blob {
+  const frames = pcm.length / channels;
+  const buffer = new ArrayBuffer(44 + frames * channels * 2);
+  const view = new DataView(buffer);
+  const text = (offset: number, s: string) => [...s].forEach((c, i) => view.setUint8(offset + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  view.setUint32(4, 36 + frames * channels * 2, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * channels * 2, true);
+  view.setUint16(32, channels * 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, frames * channels * 2, true);
+  // Keep the loudest moment just under full scale, so nothing clips
+  let peak = 0;
+  for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]!));
+  const gain = peak > 0.98 ? 0.98 / peak : 1;
+  for (let i = 0; i < pcm.length; i++) {
+    const v = Math.max(-1, Math.min(1, pcm[i]! * gain));
+    view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
+/** The words the model reads, from the page's own settings. */
+function caption(settings: SongSettings): string {
+  const parts = [settings.style.trim() || "Pop song"];
+  if (settings.bpm) parts.push(`${settings.bpm} BPM`);
+  if (settings.keyscale) parts.push(`in ${settings.keyscale}`);
+  return parts.join(", ");
+}
+
+async function generate(jobId: string, settings: SongSettings, seed: number) {
+  cancelled = false;
+  const light = await lightMode();
+  const files = PROFILES[light ? "mobile" : "desktop"];
+  const total = files.reduce((a, f) => a + f.size, 0);
+  const stage = (name: string, completed = 0, of = 1) => post({ type: "stage", jobId, stage: name, completed, total: of });
+  stage("starting");
+
+  // 1. Make sure the model is saved on this device (picks up where it stopped)
+  // Count only what this visit fetches: whatever is already saved isn't a download
+  let base = 0;
+  try {
+    for await (const handle of (await folder() as unknown as { values(): AsyncIterable<FileSystemFileHandle> }).values()) {
+      if (handle.kind === "file") base += (await handle.getFile()).size;
+    }
+  } catch {
+    /* empty */
+  }
+  let lastSent = 0;
+  await runWorker("/flash/workers/download-worker.js", { type: "download", files, primaryBase: FLASH_BASE, fallbackBase: "", totalSize: total }, (m) => {
+    if (m.type !== "progress") return;
+    const done = Math.max(0, Number(m.totalDone ?? 0) - base);
+    if (done - lastSent > 4e6) {
+      lastSent = done;
+      post({ type: "download", jobId, loadedBytes: done });
+    }
+  });
+  stage("downloads.done");
+  if (cancelled) throw new Error("Cancelled");
+
+  // 2. The music language model plans the song and writes its musical outline
+  const text = settings.instrumental ? "" : settings.lyrics;
+  const duration = Math.max(10, Math.min(180, settings.durationSeconds));
+  stage("lm.load");
+  const lm = await runWorker<{ musicTokens: Int32Array; promptIds: Int32Array; lyricIds: Int32Array; meta: { duration: number } }>(
+    "/flash/workers/lm-worker.js",
+    { type: "run", caption: caption(settings), lyrics: text, duration, seed, loopDepth: settings.fast ? 1 : 2, lmFile: files[0]!.name, mobileMode: light },
+    (m) => {
+      if (m.type === "status" && m.phase === "lm_plan") stage("lm.cot", 0, 1);
+      else if (m.type === "status" && m.phase === "lm_music") stage("lm.codes", 0, Math.floor(duration * 25));
+      else if (m.type === "token_progress" && m.isMusic) stage("lm.codes", Number(m.count), Number(m.limit));
+      else if (m.type === "token_progress") stage("lm.cot", Math.min(1, Number(m.count) / 300), 1);
+    },
+  );
+  if (cancelled) throw new Error("Cancelled");
+
+  // 3. The audio model turns the outline into sound, then the decoder into a waveform
+  stage("conditioning");
+  const audio = await runWorker<{ pcm: Float32Array; sampleRate: number; channels: number }>(
+    "/flash/workers/audio-worker.js",
+    {
+      type: "run",
+      musicTokens: lm.musicTokens,
+      promptIds: lm.promptIds,
+      lyricIds: lm.lyricIds,
+      seed,
+      steps: settings.fast ? 8 : 12,
+      ditFile: files[1]!.name,
+      mobileMode: light,
+    },
+    (m) => {
+      if (m.type === "dit_step") {
+        const windows = Number(m.totalWindows) || 1;
+        const steps = Number(m.totalSteps) || 1;
+        stage("flash.dit", (Number(m.window) - 1) * steps + Number(m.step), windows * steps);
+      } else if (m.type === "status" && (m.phase === "dec_load" || m.phase === "dec_run")) stage("vae", m.phase === "dec_run" ? 1 : 0, 2);
+      else if (m.type === "dec_progress") stage("vae", Number(m.done), Number(m.total));
+    },
+    [lm.musicTokens.buffer, lm.promptIds.buffer, lm.lyricIds.buffer],
+  );
+  const wav = wavBlob(audio.pcm, audio.sampleRate, audio.channels);
+  post({ type: "done", jobId, seed, durationSeconds: audio.pcm.length / audio.channels / audio.sampleRate, wav });
+}
+
+let running: string | undefined;
+self.onmessage = async (event: MessageEvent<ToWorker>) => {
+  const message = event.data;
+  if (message.type === "cancel") {
+    cancelled = true;
+    current?.postMessage({ type: "cancel" });
+    return;
+  }
+  if (message.type === "release" || message.type === "warm") return;
+  if (message.type === "clearCache") {
+    try {
+      const root = await navigator.storage.getDirectory();
+      await root.removeEntry(FOLDER, { recursive: true });
+    } catch {
+      /* nothing saved */
+    }
+    post({ type: "cacheCleared" });
+    return;
+  }
+  if (message.type !== "generate" || running) return;
+  running = message.jobId;
+  try {
+    await generate(message.jobId, message.settings, message.seed >>> 0);
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    if (cancelled || text === "Cancelled") post({ type: "cancelled", jobId: message.jobId });
+    else post({ type: "error", jobId: message.jobId, message: text });
+  } finally {
+    running = undefined;
+    current?.terminate();
+    current = undefined;
+  }
+};
+
+export {};

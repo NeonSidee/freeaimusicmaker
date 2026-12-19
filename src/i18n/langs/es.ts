@@ -176,6 +176,12 @@ export const strings: string[] = [
   "El navegador no está usando la tarjeta gráfica de este ordenador. Activa «Usar aceleración gráfica cuando esté disponible» en la configuración del navegador y reinícialo. Si es un escritorio remoto o un ordenador virtual, abre esta página directamente en el ordenador.",
   "En Linux, este navegador mantiene desactivada la función gráfica necesaria para esta tarjeta gráfica. Escribe chrome://flags en la barra de direcciones, activa «Unsafe WebGPU Support» y «Vulkan», reinicia el navegador y vuelve.",
   "Windows no está usando ahora la tarjeta gráfica de este ordenador, así que no se pueden crear canciones. Instala o actualiza el controlador de gráficos (con Windows Update o desde la web del fabricante de tu tarjeta) y reinicia el ordenador. Si es un escritorio remoto o un ordenador virtual, abre esta página en el propio ordenador.",
+  "Al crear una canción aceptas los términos.",
+  "Hecho con ACE Music",
+  "IA musical más nueva. Necesita Chrome o Edge en un ordenador.",
+  "Aún no en móviles. Usa un ordenador con Chrome o Edge.",
+  "Necesita un Chrome o Edge más reciente en un ordenador.",
+  "Términos",
 ];
 
 export const patterns: string[] = [

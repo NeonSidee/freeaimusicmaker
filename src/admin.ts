@@ -195,6 +195,7 @@ async function load(quiet = false) {
   dash.classList.remove("busy");
   render(data);
   void loadWaitlist();
+  void loadReports();
 }
 
 const rows = (data: Stats, key: string) => (data[key] as Row[]) ?? [];
@@ -222,6 +223,25 @@ async function loadWaitlist() {
     });
   } catch {
     body.innerHTML = '<p class="sub">Couldn\'t load the waitlist.</p>';
+  }
+}
+
+async function loadReports() {
+  const body = document.getElementById("reports-body");
+  if (!body) return;
+  try {
+    const list = (await (await fetch("/api/admin/reports")).json()) as { created: number; message: string; contact: string | null; country: string | null }[];
+    document.getElementById("reports-count")!.textContent = list.length ? `${fmt(list.length)} to read` : "none";
+    body.innerHTML = list.length
+      ? table(list as unknown as Row[], [
+          ["When", (r) => new Date(Number(r.created)).toLocaleString()],
+          ["Report", (r) => String(r.message)],
+          ["Contact", (r) => String(r.contact ?? "")],
+          ["Country", (r) => String(r.country ?? "")],
+        ])
+      : '<p class="sub">No reports.</p>';
+  } catch {
+    body.innerHTML = '<p class="sub">Couldn\'t load reports.</p>';
   }
 }
 
@@ -299,6 +319,11 @@ function render(data: Stats) {
     <details class="panel fold" id="own">
       <summary><h2>Your own devices <span class="sub">not counted anywhere above</span></h2></summary>
       <ol class="visits" id="own-feed"><li class="empty">Loading…</li></ol>
+    </details>
+
+    <details class="panel fold" id="reports">
+      <summary><h2>Reports <span class="sub" id="reports-count"></span></h2></summary>
+      <div id="reports-body"><p class="sub">Loading…</p></div>
     </details>
 
     <details class="panel fold" id="waitlist">

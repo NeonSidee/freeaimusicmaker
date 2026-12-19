@@ -17,6 +17,8 @@ import { track } from "./track";
 
 // Phones and tablets get a lighter way of working (see "phones" further down)
 const PHONE = isPhone();
+const FLASH_OPEN = false;
+if (new URLSearchParams(location.search).has("flash")) localStorage.setItem("songgen:flashtest", "1");
 const PHONE_MAX_SECONDS = 120;
 // Measured: Whisper encoder 425 MB + decoder 334 MB + tokenizer, and the voice separator 181 MB
 const WORDS_BYTES = 0.942e9;
@@ -94,6 +96,18 @@ for (const model of Object.values(MODELS)) {
   const detail = document.createElement("span");
   detail.textContent = PHONE && model.id === "standard" ? "Free, and made right here on this device. Takes a few minutes on a phone." : model.detail;
   label.append(input, name, detail);
+  if (model.id === "flash") {
+    label.id = "flash-option";
+    const ok = flashSupported();
+    if (!FLASH_OPEN && localStorage.getItem("songgen:flashtest") !== "1") label.hidden = true;
+    if (!ok) {
+      input.disabled = true;
+      label.classList.add("is-soon");
+      detail.textContent = PHONE ? "Not on phones yet. Use a computer with Chrome or Edge." : "Needs a newer Chrome or Edge on a computer.";
+    } else if (localStorage.getItem("songgen:model") === "flash") {
+      input.checked = true;
+    }
+  }
   if (model.id === "hq") {
     // Coming later as Premium: shown, not choosable, with a waitlist
     input.disabled = true;
@@ -180,7 +194,22 @@ function waitlistForm(): HTMLElement {
 
 function selectedModel(): ModelId {
   // High quality is not available yet, whatever an older song was made with
-  return "standard";
+  const picked = document.querySelector<HTMLInputElement>('input[name="model"]:checked')?.value;
+  return picked === "flash" && flashSupported() ? "flash" : "standard";
+}
+
+/** Flash needs WebAssembly that can wait on the graphics card (JSPI) and 64-bit memory, which only newer Chrome and Edge have. */
+function flashSupported(): boolean {
+  if (PHONE) return false;
+  // Hidden until it has been tested on real computers: ?flash turns it on in this browser
+  if (!FLASH_OPEN && localStorage.getItem("songgen:flashtest") !== "1") return false;
+  try {
+    if (!("Suspending" in WebAssembly)) return false;
+    // A tiny module with 64-bit memory: only browsers that can load the Flash files accept it
+    return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1]));
+  } catch {
+    return false;
+  }
 }
 
 const PLAN_NAME = "Strict";
@@ -190,12 +219,13 @@ const readyKey = (part: ModelId | "planner") => `songgen:ready:${part}`;
 // the shared pieces; the lyrics helper is only fetched when its switch is on.
 const PART_BYTES: Record<Part, number> = {
   standard: MODELS.standard.approxBytes - SHARED_APPROX_BYTES,
+  flash: MODELS.flash.approxBytes,
   hq: MODELS.hq.approxBytes - SHARED_APPROX_BYTES,
   shared: SHARED_APPROX_BYTES,
   planner: PLANNER_APPROX_BYTES,
 };
-const saved: Record<Part, number> = { standard: 0, hq: 0, shared: 0, planner: 0 };
-const setupDone: Record<ModelId, boolean> = { standard: false, hq: false };
+const saved: Record<Part, number> = { standard: 0, flash: 0, hq: 0, shared: 0, planner: 0 };
+const setupDone: Record<ModelId, boolean> = { standard: false, flash: false, hq: false };
 
 function partOf(key: string): Part {
   if (key.includes(PLANNER_MARKER)) return "planner";
@@ -206,7 +236,16 @@ function partOf(key: string): Part {
 
 /** Bytes of each piece saved in this browser, summed from the saved ranges. */
 async function readSaved(): Promise<Record<Part, number>> {
-  const found: Record<Part, number> = { standard: 0, hq: 0, shared: 0, planner: 0 };
+  const found: Record<Part, number> = { standard: 0, flash: 0, hq: 0, shared: 0, planner: 0 };
+  // Flash keeps its files in the browser's private file storage, whole or partly fetched
+  try {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("ace-music-v1-flash");
+    for await (const handle of (dir as unknown as { values(): AsyncIterable<FileSystemFileHandle> }).values()) {
+      if (handle.kind === "file") found.flash += (await handle.getFile()).size;
+    }
+  } catch {
+    /* nothing saved */
+  }
   try {
     if (!(await caches.has(CACHE_NAME))) return found;
     for (const request of await (await caches.open(CACHE_NAME)).keys()) {
@@ -236,9 +275,11 @@ function missing(part: Part): number {
 }
 
 /** The lyrics helper only works on songs that have words to sing. */
-const planWanted = () => !PHONE && planEl.checked && !instrumentalEl.checked && lyricsEl.value.trim() !== "";
+const planWanted = () => !PHONE && selectedModel() !== "flash" && planEl.checked && !instrumentalEl.checked && lyricsEl.value.trim() !== "";
 
 function setupNeeds(model: ModelId, plan: boolean) {
+  // Flash brings everything it needs in its own files
+  if (model === "flash") return { main: missing("flash"), planner: 0, total: missing("flash") };
   const main = missing(model) + missing("shared");
   // The extra part of the music model travels with the helper
   const planner = plan && missing("planner") > 0 ? missing("planner") + PLANNER_EXTRA_BYTES : 0;
@@ -294,7 +335,11 @@ function updateFirstRunNote() {
   const text = lines.join("\n");
   firstRunEl.textContent = text;
 }
-modelOptions.addEventListener("change", updateFirstRunNote);
+modelOptions.addEventListener("change", () => {
+  localStorage.setItem("songgen:model", selectedModel());
+  updateFirstRunNote();
+  warmed = false;
+});
 
 // ---------- "Stick to my lyrics" ----------
 
@@ -619,6 +664,21 @@ function getWorker(): Worker {
 }
 const send = (message: ToWorker) => getWorker().postMessage(message);
 
+// Flash runs in its own worker, with its own files
+let flashWorker: Worker | undefined;
+function getFlashWorker(): Worker {
+  if (!flashWorker) {
+    flashWorker = new Worker(new URL("./flash.worker.ts", import.meta.url), { type: "module" });
+    flashWorker.onmessage = (event: MessageEvent<FromWorker>) => onWorkerMessage(event.data);
+    flashWorker.onerror = (event) => {
+      console.error(event);
+      onWorkerMessage({ type: "error", jobId: activeJob?.id ?? "", message: "Flash stopped unexpectedly." });
+    };
+  }
+  return flashWorker;
+}
+const sendTo = (model: ModelId, message: ToWorker) => (model === "flash" ? getFlashWorker() : getWorker()).postMessage(message);
+
 const clearBtn = $<HTMLButtonElement>("clear-cache");
 clearBtn.addEventListener("click", () => {
   if (activeJob || deleting) return;
@@ -629,6 +689,7 @@ clearBtn.addEventListener("click", () => {
   for (const model of Object.keys(MODELS)) localStorage.removeItem(readyKey(model as ModelId));
   localStorage.removeItem(readyKey("planner"));
   send({ type: "clearCache" });
+  if (flashSupported()) getFlashWorker().postMessage({ type: "clearCache" } satisfies ToWorker);
   // The words helper is saved by its own library, in its own place
   localStorage.removeItem(WORDS_KEY);
   wordsWorker?.terminate();
@@ -743,7 +804,7 @@ function runNext() {
   rateEl.textContent = "";
   samplingSteps = next.settings.fast ? 4 : 8;
   // Count what is already saved of this song's pieces, so the bar resumes
-  const parts: Part[] = [next.settings.model, "shared", ...(next.settings.plan ? (["planner"] as const) : [])];
+  const parts: Part[] = next.settings.model === "flash" ? ["flash"] : [next.settings.model, "shared", ...(next.settings.plan ? (["planner"] as const) : [])];
   setupBytes = parts.reduce((sum, part) => sum + PART_BYTES[part], 0) + (next.settings.plan ? PLANNER_EXTRA_BYTES : 0);
   setupOnlyPlanner = false;
   lastByteAt = performance.now();
@@ -760,7 +821,7 @@ function runNext() {
   resetMeter();
   renderProgress("starting", 0, 1);
   window.clearTimeout(releaseTimer);
-  send({ type: "generate", jobId: next.id, settings: next.settings, seed: next.seed, tuning: tuning() });
+  sendTo(next.settings.model, { type: "generate", jobId: next.id, settings: next.settings, seed: next.seed, tuning: tuning() });
 }
 
 function onWorkerMessage(message: FromWorker) {
@@ -844,6 +905,21 @@ function onWorkerMessage(message: FromWorker) {
       finishAll();
       break;
     case "error":
+      if (activeJob.settings.model === "flash") {
+        // Flash didn't work on this computer: make the same song with the standard AI instead
+        const job = activeJob;
+        track("flash_fallback", { seconds: job.settings.durationSeconds, message: message.message.slice(0, 200), ms: Math.round(performance.now() - job.started) });
+        localStorage.setItem("songgen:model", "standard");
+        const standard = modelOptions.querySelector<HTMLInputElement>('input[value="standard"]');
+        if (standard) standard.checked = true;
+        const toStandard = (j: Omit<Job, "started">) => ({ ...j, settings: { ...j.settings, model: "standard" as ModelId } });
+        queue = [toStandard({ id: crypto.randomUUID(), settings: job.settings, seed: job.seed, versionLabel: job.versionLabel }), ...queue.map(toStandard)];
+        activeJob = undefined;
+        flashWorker?.terminate();
+        flashWorker = undefined;
+        runNext();
+        break;
+      }
       track("fail", {
         seconds: activeJob.settings.durationSeconds,
         model: activeJob.settings.model,
@@ -1076,6 +1152,7 @@ function warmUp() {
   const model = selectedModel();
   if (!setupDone[model]) return;
   warmed = true;
+  if (model === "flash") return;
   send({ type: "warm", model, tuning: tuning() });
   scheduleRelease();
 }
@@ -1085,7 +1162,7 @@ form.addEventListener("pointerdown", warmUp);
 $<HTMLButtonElement>("cancel").addEventListener("click", () => {
   if (!activeJob) return;
   stageEl.textContent = "Stopping…";
-  send({ type: "cancel" });
+  sendTo(activeJob.settings.model, { type: "cancel" });
 });
 
 function setBusy(busy: boolean) {
@@ -1119,7 +1196,17 @@ const PLAN_STAGES: Stages = {
   sampling: { label: "Composing", from: 0.81, to: 0.93 },
   vae: { label: "Rendering the audio", from: 0.93, to: 1 },
 };
-const stages = (): Stages => (activeJob?.settings.plan ? PLAN_STAGES : STAGES);
+// Flash plans every song itself, then composes, then renders
+const FLASH_STAGES: Stages = {
+  starting: { label: "Getting ready", from: 0, to: 0.02 },
+  "lm.load": { label: "Getting ready for your lyrics", from: 0.02, to: 0.05 },
+  "lm.cot": { label: "Reading your lyrics", from: 0.05, to: 0.12 },
+  "lm.codes": { label: "Planning where each line goes", from: 0.12, to: 0.5 },
+  conditioning: { label: "Reading your lyrics and sound", from: 0.5, to: 0.54 },
+  "flash.dit": { label: "Composing", from: 0.54, to: 0.86 },
+  vae: { label: "Rendering the audio", from: 0.86, to: 1 },
+};
+const stages = (): Stages => (activeJob?.settings.model === "flash" ? FLASH_STAGES : activeJob?.settings.plan ? PLAN_STAGES : STAGES);
 // The helper's first pass has no set length; it usually ends within this many words
 const READING_UNITS = 150;
 
@@ -1844,6 +1931,16 @@ function buildSong(song: SavedSong): SongNode {
   const words = sungLyrics(song) ? wordsBlock(song, audio, meta) : undefined;
   if (words) body.insertBefore(words.el, player);
   li.append(seed, body, actions);
+  if (song.settings.model === "flash") {
+    // Required by the Flash licence, kept as quiet as the seed
+    const credit = document.createElement("a");
+    credit.className = "song-credit";
+    credit.href = "https://acemusic.ai";
+    credit.target = "_blank";
+    credit.rel = "noopener";
+    credit.textContent = "ACE Music";
+    li.append(credit);
+  }
   {
     // When it was made: the time within the last day, the date after that
     const time = document.createElement("span");

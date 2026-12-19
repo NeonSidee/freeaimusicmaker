@@ -176,6 +176,12 @@ export const strings: string[] = [
   "Preglednik ne koristi grafičku karticu ovog računala. U postavkama preglednika uključite „Koristi grafičko ubrzanje kad je dostupno” i ponovno ga pokrenite. Na udaljenoj radnoj površini ili virtualnom računalu otvorite stranicu izravno na samom računalu.",
   "Na Linuxu ovaj preglednik drži potrebnu grafičku funkciju isključenom za ovu grafičku karticu. U adresnu traku upišite chrome://flags, uključite „Unsafe WebGPU Support” i „Vulkan”, ponovno pokrenite preglednik i vratite se.",
   "Windows trenutačno ne koristi grafičku karticu ovog računala, pa se pjesme ne mogu raditi. Instalirajte ili ažurirajte upravljački program grafike (putem Windows Updatea ili s web-mjesta proizvođača kartice) i ponovno pokrenite računalo. Na udaljenoj radnoj površini ili virtualnom računalu otvorite stranicu izravno na samom računalu.",
+  "Izradom pjesme prihvaćate uvjete.",
+  "Napravljeno s ACE Music",
+  "Noviji glazbeni AI. Treba Chrome ili Edge na računalu.",
+  "Još ne na mobitelima. Koristite računalo s Chromeom ili Edgeom.",
+  "Treba noviji Chrome ili Edge na računalu.",
+  "Uvjeti",
 ];
 
 export const patterns: string[] = [

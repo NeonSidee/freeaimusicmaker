@@ -176,6 +176,12 @@ export const strings: string[] = [
   "Tarayıcı bu bilgisayarın ekran kartını kullanmıyor. Tarayıcı ayarlarında “Kullanılabilir olduğunda grafik hızlandırmayı kullan” seçeneğini açın ve tarayıcıyı yeniden başlatın. Uzak masaüstü veya sanal bilgisayardaysanız bu sayfayı doğrudan bilgisayarın kendisinde açın.",
   "Linux'ta bu tarayıcı, bu ekran kartı için gereken grafik özelliğini kapalı tutuyor. Adres çubuğuna chrome://flags yazın, “Unsafe WebGPU Support” ve “Vulkan” seçeneklerini açın, tarayıcıyı yeniden başlatıp geri gelin.",
   "Windows şu anda bu bilgisayarın ekran kartını kullanmıyor, bu yüzden şarkı yapılamıyor. Ekran kartı sürücüsünü (Windows Update üzerinden veya kart üreticisinin sitesinden) kurun ya da güncelleyin ve bilgisayarı yeniden başlatın. Uzak masaüstü veya sanal bilgisayardaysanız bu sayfayı doğrudan bilgisayarın kendisinde açın.",
+  "Şarkı yaparak şartları kabul etmiş olursunuz.",
+  "ACE Music ile yapıldı",
+  "Daha yeni müzik yapay zekâsı. Bilgisayarda Chrome veya Edge gerekir.",
+  "Henüz telefonlarda yok. Chrome veya Edge olan bir bilgisayar kullanın.",
+  "Bilgisayarda daha yeni bir Chrome veya Edge gerekir.",
+  "Şartlar",
 ];
 
 export const patterns: string[] = [

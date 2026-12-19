@@ -44,6 +44,13 @@ const SCHEMA = [
     source TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS waitlist_tries (who TEXT NOT NULL, ts INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created INTEGER NOT NULL,
+    message TEXT NOT NULL,
+    contact TEXT,
+    country TEXT
+  )`,
   `CREATE INDEX IF NOT EXISTS waitlist_tries_who ON waitlist_tries (who, ts)`,
   `CREATE TABLE IF NOT EXISTS passkeys (
     id TEXT PRIMARY KEY,

@@ -1,0 +1,10 @@
+NOTICE
+
+This folder holds the in-browser build used to run ACE Music v1 Flash on freeaimusicmaker.com.
+
+- ACE Music v1 Flash model, by ACE Music (https://acemusic.ai), under the ACE Music Community License
+  (https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE), used with ACE Music's written permission.
+  The model files are fetched from https://huggingface.co/pjhauser/ace-music-v1-flash-webgpu-gguf (quantized, 4-bit and 2/3-bit GGUF).
+- wasm/ and workers/: from ace-open-music (https://github.com/zweck/ace-open-music), Apache-2.0, see LICENSE-ace-open-music.txt.
+  Modified files: workers/download-worker.js, workers/lm-worker.js and workers/audio-worker.js are unmodified copies.
+- llama.cpp / ggml (MIT), built into the wasm files.

@@ -23,6 +23,22 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+== ACE Music v1 Flash (ACE Music Community License) ==
+Model weights: ACE Music v1 Flash, by ACE Music (https://acemusic.ai).
+Licensed under the ACE Music Community License, including its Acceptable Use Policy:
+https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE
+Used on this site for free, on-device generation with ACE Music's written permission.
+Code: https://github.com/ACE-Music/ACE-Music-V1-Flash (Apache-2.0)
+
+== ace-open-music (Apache-2.0) ==
+In-browser WebAssembly + WebGPU build of ACE Music v1 Flash: /flash/wasm and /flash/workers.
+https://github.com/zweck/ace-open-music
+Full licence text: /flash/LICENSE-ace-open-music.txt
+Browser-ready quantized weights: https://huggingface.co/pjhauser/ace-music-v1-flash-webgpu-gguf
+
+== llama.cpp / ggml (MIT) ==
+Built into the Flash WebAssembly files. https://github.com/ggml-org/llama.cpp
+
 == ACE-Step 1.5 (MIT), Copyright (c) 2026 ACEStep ==
 https://github.com/ace-step/ACE-Step-1.5
 

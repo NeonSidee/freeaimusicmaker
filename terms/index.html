@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Terms of use – Free AI Music Maker</title>
+    <meta name="description" content="The rules for using Free AI Music Maker and the songs you make with it." />
+    <link rel="canonical" href="https://freeaimusicmaker.com/terms/" />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="Terms of use" />
+    <meta property="og:description" content="The rules for using Free AI Music Maker and the songs you make with it." />
+    <meta property="og:image" content="https://freeaimusicmaker.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script>
+      try {
+        var t = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="/src/styles.css" />
+    
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M13 21.5V10.2l9-2.2v3.4l-6 1.5v8.6" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="11" cy="21.8" r="3.4" fill="#fff"/><path d="M23.5 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z" fill="#fff"/></svg>
+        <span>freeaimusicmaker<span class="tld">.com</span></span>
+      </a>
+    </header>
+    <main class="article">
+      <h1>Terms of use</h1>
+      <p class="lede">Free AI Music Maker is free to use with no account. By making a song on this site, you agree to these terms.</p>
+
+      <h2>What you get</h2>
+      <p>Songs are made by music AI that runs on your own device. You can download the songs you make and use them in your videos, streams and projects. The site is offered as it is, without any promise that it will work on every device or that a song will turn out the way you hoped.</p>
+
+      <h2>What you must not do</h2>
+      <p>You are responsible for what you make and how you use it. You must not use the site or the songs to:</p>
+      <ul>
+        <li>break any law, or infringe anyone's copyright, trademarks or other rights, for example by using lyrics or music you don't have the right to use;</li>
+        <li>imitate a real singer's voice, or a real person's likeness, without their consent;</li>
+        <li>make sexual content involving minors, or any content that sexualises children;</li>
+        <li>make content that promotes terrorism, violence or hatred against people because of who they are;</li>
+        <li>deceive people about elections, public health or emergencies, or pass AI-made content off as a real recording of a real person;</li>
+        <li>harass, threaten or bully anyone, or process other people's personal data unlawfully;</li>
+        <li>develop weapons, or for military uses;</li>
+        <li>help anyone else do any of the above.</li>
+      </ul>
+
+      <h2>Training other AI</h2>
+      <p>You must not use the songs you make here to train, distill or improve other AI models. Using them to build tools that detect AI-made audio, or that prevent voice spoofing, is fine.</p>
+
+      <h2>The music AI</h2>
+      <p>Some songs are made with <a href="https://acemusic.ai" target="_blank" rel="noopener">ACE Music</a> v1 Flash, used under the ACE Music Community License and its Acceptable Use Policy. Those terms apply to your use too, and these terms are at least as strict. Other songs are made with ACE-Step 1.5, under its open-source licence. Details are on the <a href="/licenses.txt">licences page</a>.</p>
+
+      <h2>Your privacy</h2>
+      <p>Your lyrics and songs stay on your device. We count anonymous usage to improve the site, as explained in the questions on the <a href="/">main page</a>.</p>
+
+      <h2>Reporting a problem</h2>
+      <p>If you see a song made with this site that breaks these terms, or that infringes your rights, tell us here.</p>
+      <form class="report" id="report">
+        <label for="report-message">What's wrong, and where did you see it?</label>
+        <textarea id="report-message" rows="4" maxlength="4000" required></textarea>
+        <label for="report-contact">How can we reach you? (optional)</label>
+        <input id="report-contact" type="text" maxlength="200" autocomplete="email" />
+        <input id="report-website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" class="waitlist-trap" />
+        <button type="submit">Send report</button>
+        <p class="sub" id="report-note" aria-live="polite"></p>
+      </form>
+      <script>
+        document.getElementById("report").addEventListener("submit", async function (event) {
+          event.preventDefault();
+          var note = document.getElementById("report-note"), button = this.querySelector("button");
+          button.disabled = true;
+          try {
+            var response = await fetch("/api/report", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                message: document.getElementById("report-message").value,
+                contact: document.getElementById("report-contact").value,
+                website: document.getElementById("report-website").value,
+              }),
+            });
+            var data = await response.json().catch(function () { return {}; });
+            if (!response.ok) throw new Error(data.error || "That didn't go through. Try again in a moment.");
+            this.replaceChildren(Object.assign(document.createElement("p"), { textContent: "Thanks. We'll look into it." }));
+          } catch (error) {
+            note.textContent = error.message;
+            button.disabled = false;
+          }
+        });
+      </script>
+
+      <h2>Changes</h2>
+      <p>We may update these terms. The version on this page is the one that applies.</p>
+    </main>
+    <footer class="footer">
+      <p>Songs are made on your own device. Your lyrics and songs never leave it.</p>
+      <p><a href="/">Home</a> · <a href="/how-it-works/">How it works</a> · <a href="/terms/">Terms</a> · <a href="/licenses.txt">Licences</a></p>
+    </footer>
+  </body>
+</html>

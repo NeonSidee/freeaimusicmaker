@@ -176,6 +176,12 @@ export const strings: string[] = [
   "De browser gebruikt de grafische kaart van deze computer niet. Zet ‘Grafische versnelling gebruiken indien beschikbaar’ aan in de browserinstellingen en start de browser opnieuw. Bij extern bureaublad of een virtuele computer open je deze pagina op de computer zelf.",
   "Op Linux houdt deze browser de benodigde grafische functie uitgeschakeld voor deze grafische kaart. Typ chrome://flags in de adresbalk, zet ‘Unsafe WebGPU Support’ en ‘Vulkan’ aan, start de browser opnieuw en kom terug.",
   "Windows gebruikt de grafische kaart van deze computer nu niet, dus er kunnen geen nummers worden gemaakt. Installeer of update het grafische stuurprogramma (via Windows Update of de website van de kaartfabrikant) en start de computer opnieuw op. Bij extern bureaublad of een virtuele computer open je deze pagina op de computer zelf.",
+  "Door een nummer te maken ga je akkoord met de voorwaarden.",
+  "Gemaakt met ACE Music",
+  "Nieuwere muziek-AI. Werkt met Chrome of Edge op een computer.",
+  "Nog niet op telefoons. Gebruik een computer met Chrome of Edge.",
+  "Werkt met een nieuwere Chrome of Edge op een computer.",
+  "Voorwaarden",
 ];
 
 export const patterns: string[] = [

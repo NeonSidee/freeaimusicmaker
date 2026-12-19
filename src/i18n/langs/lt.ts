@@ -176,6 +176,12 @@ export const strings: string[] = [
   "Naršyklė nenaudoja šio kompiuterio vaizdo plokštės. Naršyklės nustatymuose įjunkite „Naudoti grafikos spartinimą, kai įmanoma“ ir paleiskite ją iš naujo. Jei tai nuotolinis darbalaukis ar virtualus kompiuteris, atidarykite šį puslapį pačiame kompiuteryje.",
   "„Linux“ sistemoje ši naršyklė laiko reikiamą grafikos funkciją išjungtą šiai vaizdo plokštei. Adreso juostoje įveskite chrome://flags, įjunkite „Unsafe WebGPU Support“ ir „Vulkan“, paleiskite naršyklę iš naujo ir grįžkite.",
   "„Windows“ šiuo metu nenaudoja šio kompiuterio vaizdo plokštės, todėl dainų kurti negalima. Įdiekite arba atnaujinkite vaizdo plokštės tvarkyklę (per „Windows Update“ arba plokštės gamintojo svetainėje) ir paleiskite kompiuterį iš naujo. Jei tai nuotolinis darbalaukis ar virtualus kompiuteris, atidarykite šį puslapį pačiame kompiuteryje.",
+  "Kurdami dainą sutinkate su sąlygomis.",
+  "Sukurta su ACE Music",
+  "Naujesnis muzikos DI. Reikia Chrome arba Edge kompiuteryje.",
+  "Telefonuose kol kas neveikia. Naudokite kompiuterį su Chrome arba Edge.",
+  "Reikia naujesnės Chrome arba Edge versijos kompiuteryje.",
+  "Sąlygos",
 ];
 
 export const patterns: string[] = [
