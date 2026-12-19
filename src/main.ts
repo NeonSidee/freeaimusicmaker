@@ -1154,7 +1154,11 @@ function warmUp() {
   const model = selectedModel();
   if (!setupDone[model]) return;
   warmed = true;
-  if (model === "flash") return;
+  if (model === "flash") {
+    sendTo("flash", { type: "warm", model, tuning: tuning() });
+    scheduleRelease();
+    return;
+  }
   send({ type: "warm", model, tuning: tuning() });
   scheduleRelease();
 }
@@ -1940,7 +1944,7 @@ function buildSong(song: SavedSong): SongNode {
     credit.href = "https://acemusic.ai";
     credit.target = "_blank";
     credit.rel = "noopener";
-    credit.textContent = "ACE Music";
+    credit.textContent = "Made with ACE Music";
     li.append(credit);
   }
   {

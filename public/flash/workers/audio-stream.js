@@ -9,6 +9,7 @@ let M = null;
 let ditFileLoaded = null;
 let decLoaded = false;
 let cancelled = false;
+let warming = Promise.resolve();
 let job = null; // { tokens: Int32Array, have, total, ended, wake }
 let windowIdx = 0;
 let windowCount = 1;
@@ -237,7 +238,22 @@ self.onmessage = async (ev) => {
     wake?.();
     return;
   }
+  if (msg.type === 'warm') {
+    try {
+      const prev = warming;
+      warming = prev.then(async () => {
+        await ensureModule();
+        await ensureDit(msg.ditFile);
+        await ensureDecoder();
+      });
+      await warming;
+    } catch {
+      /* the song itself will report it */
+    }
+    return;
+  }
   if (msg.type !== 'begin') return;
+  await warming.catch(() => {});
   cancelled = false;
   job = { tokens: new Int32Array(msg.total), have: 0, total: msg.total, ended: false, wake: null };
   try {

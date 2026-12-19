@@ -279,7 +279,25 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
     if (!running) release();
     return;
   }
-  if (message.type === "warm") return;
+  if (message.type === "warm") {
+    // Load both models onto the graphics card ahead of the first song, if they're saved and fit
+    if (running) return;
+    const p = await plan(message.tuning.flash);
+    if (p.lmLight) return;
+    const files = PROFILES[p.files];
+    try {
+      const dir = await folder();
+      for (const f of files) {
+        const file = await (await dir.getFileHandle(f.name)).getFile();
+        if (file.size !== f.size) return;
+      }
+    } catch {
+      return;
+    }
+    helper("lm").postMessage({ type: "warm", lmFile: files[0]!.name, loopDepth: 2 });
+    helper("audio").postMessage({ type: "warm", ditFile: files[1]!.name });
+    return;
+  }
   if (message.type === "clearCache") {
     try {
       const root = await navigator.storage.getDirectory();

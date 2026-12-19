@@ -104,7 +104,15 @@ async function release() {
   loaded = null;
 }
 
-async function ensureLoaded(lmFile, loopDepth, nCtx) {
+// One load at a time: a song asked for while the model is still loading waits for that load
+let loading = Promise.resolve();
+function ensureLoaded(lmFile, loopDepth, nCtx) {
+  const next = loading.then(() => load(lmFile, loopDepth, nCtx));
+  loading = next.catch(() => {});
+  return next;
+}
+
+async function load(lmFile, loopDepth, nCtx) {
   if (loaded && loaded.file === lmFile && loaded.loopDepth === loopDepth && loaded.nCtx >= nCtx) return loaded.info;
   await release();
   if (!M) {
@@ -142,6 +150,14 @@ self.onmessage = async (ev) => {
   if (msg.type === 'release') {
     await release();
     self.postMessage({ type: 'released' });
+    return;
+  }
+  if (msg.type === 'warm') {
+    try {
+      await ensureLoaded(msg.lmFile, msg.loopDepth || 2, 8192);
+    } catch {
+      /* the song itself will report it */
+    }
     return;
   }
   if (msg.type !== 'run') return;

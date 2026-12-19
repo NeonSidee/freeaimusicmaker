@@ -2520,6 +2520,7 @@ textarea {
 /* Terms and the ACE Music credit: there, but quiet */
 .fine-print {
   margin: 8px 0 0;
+  line-height: 1.7;
   text-align: center;
   font-size: 11px;
   line-height: 1.5;
@@ -2536,8 +2537,10 @@ textarea {
 }
 .song-credit {
   position: absolute;
-  top: 26px;
-  right: 14px;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
   font-size: 11px;
   color: var(--muted);
   opacity: 0.35;
