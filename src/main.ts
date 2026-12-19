@@ -771,7 +771,7 @@ function startJobs(jobs: Omit<Job, "started">[], source = "form") {
       blocked: !gpuSupported,
     });
   }
-  jobs = jobs.map((job) => (job.settings.model === "standard" ? job : { ...job, settings: { ...job.settings, model: "standard" } }));
+  jobs = jobs.map((job) => (job.settings.model !== "hq" ? job : { ...job, settings: { ...job.settings, model: "standard" } }));
   if (!gpuSupported) {
     if (gpuProblem) showError(...gpuProblem);
     else showError("This browser or computer can't make songs. See the note at the top of the page.");
