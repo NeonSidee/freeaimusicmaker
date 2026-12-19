@@ -2595,14 +2595,7 @@ textarea {
   opacity: 1;
   text-decoration: none;
 }
-.fine-print .terms-word {
-  color: #7fa8ff;
-  font-weight: 500;
-}
-.fine-print .terms-link:hover .terms-word {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
+
 .fine-print a:hover {
   opacity: 1;
   text-decoration: underline;

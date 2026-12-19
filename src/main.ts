@@ -738,27 +738,6 @@ function readSettings(): SongSettings {
   };
 }
 
-// In the terms line only the word for "terms" takes the link colour, in whichever language
-{
-  const link = document.querySelector<HTMLAnchorElement>(".terms-link");
-  const words = ["terms", "условията", "podmínkami", "vilkårene", "Bedingungen", "όρους", "términos", "tingimustega",
-    "käyttöehdot", "conditions", "शर्तें", "uvjete", "feltételeket", "ketentuannya", "termini", "利用規約", "이용 약관",
-    "sąlygomis", "noteikumiem", "voorwaarden", "warunki", "termos", "termenii", "условия", "podmienkami", "pogoje",
-    "villkoren", "şartları", "умови", "使用条款"];
-  const text = link?.firstChild;
-  if (link && text?.nodeType === Node.TEXT_NODE) {
-    const value = text.textContent ?? "";
-    const word = words.find((w) => value.includes(w));
-    if (word) {
-      const at = value.lastIndexOf(word);
-      const mark = document.createElement("span");
-      mark.className = "terms-word";
-      mark.textContent = word;
-      link.replaceChildren(value.slice(0, at), mark, value.slice(at + word.length).replace(/^[.。।]$/, ""));
-    }
-  }
-}
-
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]! % 2_147_483_647;
 
 form.addEventListener("submit", (event) => {
