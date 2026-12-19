@@ -1175,6 +1175,8 @@ function setBusy(busy: boolean) {
   makeBtn.disabled = busy;
   makeBtn.textContent = busy ? "Making your song…" : "Make my song";
   progressEl.hidden = !busy;
+  // The terms line steps aside while a song is being made
+  document.querySelector<HTMLElement>(".fine-print")?.toggleAttribute("hidden", busy);
   window.clearInterval(timer);
   if (busy) {
     timer = window.setInterval(renderTime, 1000);
