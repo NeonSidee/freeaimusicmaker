@@ -1,5 +1,5 @@
 // workers/audio-worker.js: Runs ACE Music V1 Flash DiT (Q4_K) + 48 kHz Decoder (F16) staged in WASM + WebGPU.
-import createAceAudio from '../wasm/ace_audio.js?b=1797646210';
+import createAceAudio from '../wasm/ace_audio.js?b=1797646454';
 
 let cancelled = false;
 let currentWindowIdx = 0;
@@ -55,7 +55,7 @@ self.onmessage = async (ev) => {
     const decFile = await (await dir.getFileHandle('audio-decoder-f16.gguf')).getFile();
 
     M = await createAceAudio({
-      locateFile: (p) => new URL(`../wasm/${p}?v=1797646210`, import.meta.url).href,
+      locateFile: (p) => new URL(`../wasm/${p}?v=1797646454`, import.meta.url).href,
       print: (s) => self.postMessage({ type: 'log', text: s }),
       printErr: (s) => self.postMessage({ type: 'log', text: s }),
     });
