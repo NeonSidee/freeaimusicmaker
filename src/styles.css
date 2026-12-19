@@ -1363,6 +1363,12 @@ input[type="range"]::-moz-range-thumb {
   color: var(--muted);
   opacity: 0.35;
 }
+.song .actions .song-mid .song-seed {
+  opacity: 0.55;
+}
+.song .actions .song-mid .song-credit {
+  opacity: 0.3;
+}
 .song .actions .song-mid .song-credit:hover,
 .song .actions .song-mid .song-seed:hover {
   opacity: 0.8;
