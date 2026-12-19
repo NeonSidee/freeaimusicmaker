@@ -37,6 +37,8 @@ export interface Tuning {
   readonly guidance?: number | undefined;
   /** Pretend the first attempt failed this way, to exercise the fallbacks. */
   readonly simulate?: "memory" | "check" | undefined;
+  /** Test only: Flash file set and the mobile-safe paths for its two halves. */
+  readonly flash?: { files?: "desktop" | "mobile"; lmLight?: boolean; ditLight?: boolean } | undefined;
 }
 
 export type ToWorker =

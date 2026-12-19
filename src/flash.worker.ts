@@ -5,7 +5,7 @@
 // device, a worker for the music language model and one for the audio.
 // Each part runs in its own worker that is closed before the next one starts,
 // so only one part sits in graphics memory at a time.
-import type { FromWorker, SongSettings, ToWorker } from "./protocol";
+import type { FromWorker, SongSettings, ToWorker, Tuning } from "./protocol";
 
 /** Pinned copy of the in-browser model files on Hugging Face. */
 const FLASH_BASE = "https://huggingface.co/pjhauser/ace-music-v1-flash-webgpu-gguf/resolve/main";
@@ -34,19 +34,31 @@ const post = (message: FromWorker, transfer: Transferable[] = []) => (self as un
 let current: Worker | undefined;
 let cancelled = false;
 
+interface Plan {
+  /** Which file set: browsers cap single GPU buffers at 2 GiB, which the bigger set can trip. */
+  files: "desktop" | "mobile";
+  /** One pass of the looped language model instead of two, and a shorter context. */
+  lmLight: boolean;
+  /** Small audio windows: only needed where a long GPU job could reset the driver (phones, shared-memory chips). */
+  ditLight: boolean;
+}
+
 /** Phones and graphics chips that share memory get the lighter files and smaller steps. */
-async function lightMode(): Promise<boolean> {
-  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
-  try {
-    const gpu = (navigator as Navigator & { gpu?: GPU }).gpu;
-    const adapter = await gpu?.requestAdapter({ powerPreference: "high-performance" });
-    if (!adapter) return true;
-    const info = (adapter as GPUAdapter & { info?: { vendor?: string } }).info ?? {};
-    const big = adapter.limits.maxBufferSize > 2 * 1024 ** 3;
-    return !(big && (info.vendor === "nvidia" || info.vendor === "amd"));
-  } catch {
-    return true;
+async function plan(tune: Tuning["flash"]): Promise<Plan> {
+  let p: Plan = { files: "mobile", lmLight: true, ditLight: true };
+  if (!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
+    try {
+      const gpu = (navigator as Navigator & { gpu?: GPU }).gpu;
+      const adapter = await gpu?.requestAdapter({ powerPreference: "high-performance" });
+      const info: { vendor?: string } = (adapter as (GPUAdapter & { info?: { vendor?: string } }) | null | undefined)?.info ?? {};
+      const discrete = info.vendor === "nvidia" || info.vendor === "amd";
+      const big = (adapter?.limits.maxBufferSize ?? 0) > 2 * 1024 ** 3;
+      p = { files: big && discrete ? "desktop" : "mobile", lmLight: !(big && discrete), ditLight: !discrete };
+    } catch {
+      /* keep the safe plan */
+    }
   }
+  return { ...p, ...(tune ?? {}) };
 }
 
 async function folder(): Promise<FileSystemDirectoryHandle> {
@@ -119,10 +131,10 @@ function caption(settings: SongSettings): string {
   return parts.join(", ");
 }
 
-async function generate(jobId: string, settings: SongSettings, seed: number) {
+async function generate(jobId: string, settings: SongSettings, seed: number, tune: Tuning["flash"]) {
   cancelled = false;
-  const light = await lightMode();
-  const files = PROFILES[light ? "mobile" : "desktop"];
+  const p = await plan(tune);
+  const files = PROFILES[p.files];
   const total = files.reduce((a, f) => a + f.size, 0);
   const stage = (name: string, completed = 0, of = 1) => post({ type: "stage", jobId, stage: name, completed, total: of });
   stage("starting");
@@ -155,7 +167,7 @@ async function generate(jobId: string, settings: SongSettings, seed: number) {
   stage("lm.load");
   const lm = await runWorker<{ musicTokens: Int32Array; promptIds: Int32Array; lyricIds: Int32Array; meta: { duration: number } }>(
     "/flash/workers/lm-worker.js",
-    { type: "run", caption: caption(settings), lyrics: text, duration, seed, loopDepth: settings.fast ? 1 : 2, lmFile: files[0]!.name, mobileMode: light },
+    { type: "run", caption: caption(settings), lyrics: text, duration, seed, loopDepth: settings.fast ? 1 : 2, lmFile: files[0]!.name, mobileMode: p.lmLight },
     (m) => {
       if (m.type === "status" && m.phase === "lm_plan") stage("lm.cot", 0, 1);
       else if (m.type === "status" && m.phase === "lm_music") stage("lm.codes", 0, Math.floor(duration * 25));
@@ -177,7 +189,7 @@ async function generate(jobId: string, settings: SongSettings, seed: number) {
       seed,
       steps: settings.fast ? 8 : 12,
       ditFile: files[1]!.name,
-      mobileMode: light,
+      mobileMode: p.ditLight,
     },
     (m) => {
       if (m.type === "dit_step") {
@@ -215,7 +227,7 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
   if (message.type !== "generate" || running) return;
   running = message.jobId;
   try {
-    await generate(message.jobId, message.settings, message.seed >>> 0);
+    await generate(message.jobId, message.settings, message.seed >>> 0, message.tuning.flash);
   } catch (error) {
     const text = error instanceof Error ? error.message : String(error);
     if (cancelled || text === "Cancelled") post({ type: "cancelled", jobId: message.jobId });

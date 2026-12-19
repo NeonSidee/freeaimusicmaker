@@ -1118,6 +1118,7 @@ function tuning(): Tuning {
     shift: override.shift,
     steps: override.steps,
     simulate: override.simulate,
+    flash: override.flash,
   };
 }
 
