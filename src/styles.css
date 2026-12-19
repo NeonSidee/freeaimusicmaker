@@ -2596,8 +2596,8 @@ textarea {
   text-decoration: none;
 }
 .fine-print .terms-word {
-  color: var(--brand-light, #8d85ef);
-  font-weight: 600;
+  color: #7fa8ff;
+  font-weight: 500;
 }
 .fine-print .terms-link:hover .terms-word {
   text-decoration: underline;

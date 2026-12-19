@@ -754,7 +754,7 @@ function readSettings(): SongSettings {
       const mark = document.createElement("span");
       mark.className = "terms-word";
       mark.textContent = word;
-      link.replaceChildren(value.slice(0, at), mark, value.slice(at + word.length));
+      link.replaceChildren(value.slice(0, at), mark, value.slice(at + word.length).replace(/^[.。।]$/, ""));
     }
   }
 }
