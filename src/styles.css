@@ -2564,6 +2564,14 @@ textarea {
   text-decoration: none;
   margin: 0 5px;
 }
+.fine-print .terms-link {
+  font-size: 13px;
+  color: var(--ink);
+  opacity: 0.85;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink) 35%, transparent);
+  text-underline-offset: 3px;
+}
 .fine-print a:hover {
   opacity: 1;
   text-decoration: underline;
