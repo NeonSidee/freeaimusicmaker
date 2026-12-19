@@ -2,9 +2,9 @@
 // songs. It starts on the first window of music tokens while the language model is still
 // writing the rest, then decodes the whole latent to 48 kHz stereo.
 // Based on ace-open-music's workers/audio-worker.js (Apache-2.0); changed for freeaimusicmaker.com.
-import createAceAudio from '../wasm/ace_audio.js?v=3';
+import createAceAudio from '../wasm/ace_audio.js?v=4';
 
-const VERSION = 3;
+const VERSION = 4;
 let M = null;
 let ditFileLoaded = null;
 let decLoaded = false;
@@ -91,6 +91,9 @@ async function render(msg) {
     decLoaded = false;
   }
   await ensureDit(ditFile);
+  // With room for both, the decoder turns each finished stretch into sound while the rest is made
+  const streaming = !mobileMode;
+  if (streaming) await ensureDecoder();
   if (cancelled) throw new Error('Cancelled');
 
   self.postMessage({ type: 'status', phase: 'dit_cond' });
@@ -110,6 +113,22 @@ async function render(msg) {
   const REDO = mobileMode ? 8 : 16;
   const latent = new Float32Array(job.total * 128);
   const outFloatsPtr = Number(M._malloc(8));
+  const pieces = [];
+  let samples = 0; // stereo frames of audio decoded so far
+  let decSeconds = 0;
+  const decodeKnown = async (known) => {
+    const t = performance.now();
+    const inPtr = Number(M._malloc(known * 128 * 4));
+    M.HEAPF32.set(latent.subarray(0, known * 128), inPtr >> 2);
+    const pcmPtr = Number(await M._dec_web_decode_known(BigInt(inPtr), known, samples, BigInt(outFloatsPtr)));
+    M._free(inPtr);
+    const n = M.HEAP32[outFloatsPtr >> 2];
+    if (pcmPtr && n > 0) {
+      pieces.push(M.HEAPF32.slice(pcmPtr >> 2, (pcmPtr >> 2) + n));
+      samples += n / 2;
+    }
+    decSeconds += (performance.now() - t) / 1000;
+  };
   const tDit = performance.now();
   let start = 0;
   windowIdx = 0;
@@ -144,6 +163,8 @@ async function render(msg) {
     windowIdx++;
     if (end >= job.total) break;
     start += STRIDE;
+    // Everything before the next window's start is final now
+    if (streaming) await decodeKnown(start);
   }
   const ditSeconds = (performance.now() - tDit) / 1000;
   const frames = job.total;
@@ -161,14 +182,20 @@ async function render(msg) {
   const tDec = performance.now();
   const inPtr = Number(M._malloc(frames * 128 * 4));
   M.HEAPF32.set(latent.subarray(0, frames * 128), inPtr >> 2);
-  const pcmPtr = Number(await M._dec_web_decode(BigInt(inPtr), frames, 0, 0, BigInt(outFloatsPtr)));
+  const pcmPtr = Number(await M._dec_web_decode(BigInt(inPtr), frames, samples, 0, BigInt(outFloatsPtr)));
   M._free(inPtr);
   const nPcm = M.HEAP32[outFloatsPtr >> 2];
   M._free(outFloatsPtr);
-  if (!pcmPtr || nPcm <= 0) throw new Error('Audio decoder returned empty PCM');
-  const pcm = new Float32Array(nPcm);
-  pcm.set(M.HEAPF32.subarray(pcmPtr >> 2, (pcmPtr >> 2) + nPcm));
-  const decSeconds = (performance.now() - tDec) / 1000;
+  if (pcmPtr && nPcm > 0) pieces.push(M.HEAPF32.slice(pcmPtr >> 2, (pcmPtr >> 2) + nPcm));
+  const totalFloats = pieces.reduce((a, p) => a + p.length, 0);
+  if (totalFloats <= 0) throw new Error('Audio decoder returned empty PCM');
+  const pcm = new Float32Array(totalFloats);
+  let at = 0;
+  for (const p of pieces) {
+    pcm.set(p, at);
+    at += p.length;
+  }
+  decSeconds += (performance.now() - tDec) / 1000;
   if (mobileMode || !keepLoaded) {
     await M._dec_web_free();
     decLoaded = false;
