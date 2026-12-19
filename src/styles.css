@@ -1837,15 +1837,19 @@ input[type="range"]::-moz-range-thumb {
 /* ---------- High quality: coming soon, with a waitlist ---------- */
 .field .model-option.is-soon {
   cursor: default;
-  border-style: dashed;
+  border: 1px solid color-mix(in srgb, var(--brand) 70%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 14%, transparent), color-mix(in srgb, var(--brand) 5%, transparent));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 10%, transparent), 0 8px 28px -12px color-mix(in srgb, var(--brand) 55%, transparent);
 }
+/* Nothing to pick yet, so no dead radio button */
 .model-option.is-soon > input[type="radio"] {
-  opacity: 0.4;
-  cursor: not-allowed;
+  display: none;
 }
-.model-option.is-soon strong,
+.model-option.is-soon strong {
+  color: var(--ink);
+}
 .model-option.is-soon > span {
-  opacity: 0.7;
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
 }
 .model-option .soon {
   font-style: normal;
