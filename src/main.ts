@@ -1936,7 +1936,13 @@ function buildSong(song: SavedSong): SongNode {
   body.append(info, player);
   const words = sungLyrics(song) ? wordsBlock(song, audio, meta) : undefined;
   if (words) body.insertBefore(words.el, player);
-  li.append(seed, body, actions);
+  // Top-right corner, in line with the time: the lyrics button, then the seed
+  const corner = document.createElement("span");
+  corner.className = "song-corner";
+  const lyricsBtn = words?.el.querySelector<HTMLButtonElement>(".words-toggle");
+  if (lyricsBtn) corner.append(lyricsBtn);
+  corner.append(seed);
+  li.append(corner, body, actions);
   if (song.settings.model === "flash") {
     // Required by the Flash licence, kept as quiet as the seed
     const credit = document.createElement("a");

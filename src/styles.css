@@ -2244,10 +2244,19 @@ input[type="range"]::-moz-range-thumb {
 .songs .song {
   position: relative;
 }
-.song-seed {
+.song-corner {
   position: absolute;
-  top: 10px;
-  right: 14px;
+  top: 5px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.song-corner .words-toggle {
+  position: static;
+}
+.song-seed {
+  padding-right: 4px;
   font-size: 11px;
   color: var(--muted);
   opacity: 0.35;
@@ -2382,7 +2391,7 @@ textarea {
 }
 /* On narrow screens the corner labels get their own line above the title */
 @media (max-width: 640px) {
-  .song:has(.song-time, .song-seed) .song-body {
+  .song:has(.song-time, .song-corner) .song-body {
     padding-top: 32px;
   }
 }
