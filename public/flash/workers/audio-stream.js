@@ -83,6 +83,7 @@ function waitFor(count) {
 
 async function render(msg) {
   const { seed, steps, ditFile, mobileMode, promptIds, lyricIds, keepLoaded } = msg;
+  const together = msg.streaming !== false && !mobileMode;
   const t0 = performance.now();
   await ensureModule();
   self.postMessage({ type: 'status', phase: 'dit_load' });
@@ -93,7 +94,7 @@ async function render(msg) {
   }
   await ensureDit(ditFile);
   // With room for both, the decoder turns each finished stretch into sound while the rest is made
-  const streaming = !mobileMode;
+  const streaming = together;
   if (streaming) await ensureDecoder();
   if (cancelled) throw new Error('Cancelled');
 

@@ -41,11 +41,14 @@ interface Plan {
   lmLight: boolean;
   /** Small audio windows: only needed where a long GPU job could reset the driver (phones, shared-memory chips). */
   ditLight: boolean;
+  /** Both models loaded together, the audio starting while the music is written. Off on cards
+   * with less memory: there each model is loaded alone, used, and let go before the next. */
+  together: boolean;
 }
 
 /** Phones and graphics chips that share memory get the lighter files and smaller steps. */
-async function plan(tune: Tuning["flash"]): Promise<Plan> {
-  let p: Plan = { files: "mobile", lmLight: true, ditLight: true };
+async function plan(tune: Tuning["flash"], tier: Tuning["tier"] = "low"): Promise<Plan> {
+  let p: Plan = { files: "mobile", lmLight: true, ditLight: true, together: false };
   if (!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
     try {
       const gpu = (navigator as Navigator & { gpu?: GPU }).gpu;
@@ -53,7 +56,12 @@ async function plan(tune: Tuning["flash"]): Promise<Plan> {
       const info: { vendor?: string } = (adapter as (GPUAdapter & { info?: { vendor?: string } }) | null | undefined)?.info ?? {};
       const discrete = info.vendor === "nvidia" || info.vendor === "amd";
       // Every file of the full set fits within the 2 GiB a browser allows for one GPU buffer
-      p = { files: discrete ? "desktop" : "mobile", lmLight: !discrete, ditLight: !discrete };
+      p = {
+        files: discrete ? "desktop" : "mobile",
+        lmLight: !discrete,
+        ditLight: !discrete,
+        together: discrete && (tier === "max" || tier === "high"),
+      };
     } catch {
       /* keep the safe plan */
     }
@@ -131,9 +139,9 @@ function caption(settings: SongSettings): string {
   return parts.join(", ");
 }
 
-async function generate(jobId: string, settings: SongSettings, seed: number, tune: Tuning["flash"]) {
+async function generate(jobId: string, settings: SongSettings, seed: number, tuning: Tuning) {
   cancelled = false;
-  const p = await plan(tune);
+  const p = await plan(tuning.flash, tuning.tier);
   const files = PROFILES[p.files];
   const total = files.reduce((a, f) => a + f.size, 0);
   const stage = (name: string, completed = 0, of = 1) => post({ type: "stage", jobId, stage: name, completed, total: of });
@@ -168,6 +176,12 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
   stage("lm.load");
   const lmW = helper("lm");
   const auW = helper("audio");
+  // With less graphics memory the audio model waits until the language model has let go
+  const held: [unknown, Transferable[]][] = [];
+  const toAudio = (message: unknown, transfer: Transferable[] = []) => {
+    if (p.together) auW.postMessage(message, transfer);
+    else held.push([message, transfer]);
+  };
   const audio = await new Promise<{ pcm: Float32Array; sampleRate: number; channels: number }>((resolve, reject) => {
     let lmDone = false;
     let written = 0;
@@ -186,7 +200,7 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
       else if (m.type === "cond") {
         budget = Number(m.total);
         stage("lm.codes", 0, budget);
-        auW.postMessage(
+        toAudio(
           {
             type: "begin",
             promptIds: m.promptIds,
@@ -196,18 +210,26 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
             steps: settings.fast ? 8 : 12,
             ditFile: files[1]!.name,
             mobileMode: p.ditLight,
-            keepLoaded: !p.ditLight,
+            keepLoaded: p.together,
+            streaming: p.together,
           },
           [(m.promptIds as Int32Array).buffer, (m.lyricIds as Int32Array).buffer],
         );
       } else if (m.type === "tokens") {
         const ids = m.ids as Int32Array;
         written += ids.length;
-        auW.postMessage({ type: "tokens", ids }, [ids.buffer]);
+        toAudio({ type: "tokens", ids }, [ids.buffer]);
         stage("lm.codes", written, budget);
       } else if (m.type === "done") {
         lmDone = true;
-        auW.postMessage({ type: "end" });
+        toAudio({ type: "end" });
+        if (!p.together) {
+          // Closing the worker frees its graphics memory at once
+          lmW.onmessage = null;
+          releaseOne("lm");
+          for (const [message, transfer] of held) auW.postMessage(message, transfer);
+          held.length = 0;
+        }
       } else if (m.type === "error") fail(m);
     };
     auW.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
@@ -236,8 +258,8 @@ async function generate(jobId: string, settings: SongSettings, seed: number, tun
     });
   });
   if (cancelled) throw new Error("Cancelled");
-  // Phones and small graphics chips can't keep both models loaded
-  if (p.lmLight) release();
+  // Without room for both, neither stays loaded between songs
+  if (!p.together) release();
   const wav = wavBlob(audio.pcm, audio.sampleRate, audio.channels);
   post({ type: "done", jobId, seed, durationSeconds: audio.pcm.length / audio.channels / audio.sampleRate, wav });
 }
@@ -258,11 +280,13 @@ function helper(kind: "lm" | "audio"): Worker {
   }
   return w;
 }
+function releaseOne(kind: "lm" | "audio") {
+  helpers[kind]?.terminate();
+  delete helpers[kind];
+}
 function release() {
-  for (const kind of ["lm", "audio"] as const) {
-    helpers[kind]?.terminate();
-    delete helpers[kind];
-  }
+  releaseOne("lm");
+  releaseOne("audio");
 }
 
 let running: string | undefined;
@@ -282,8 +306,8 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
   if (message.type === "warm") {
     // Load both models onto the graphics card ahead of the first song, if they're saved and fit
     if (running) return;
-    const p = await plan(message.tuning.flash);
-    if (p.lmLight) return;
+    const p = await plan(message.tuning.flash, message.tuning.tier);
+    if (!p.together) return;
     const files = PROFILES[p.files];
     try {
       const dir = await folder();
@@ -311,7 +335,7 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
   if (message.type !== "generate" || running) return;
   running = message.jobId;
   try {
-    await generate(message.jobId, message.settings, message.seed >>> 0, message.tuning.flash);
+    await generate(message.jobId, message.settings, message.seed >>> 0, message.tuning);
   } catch (error) {
     const text = error instanceof Error ? error.message : String(error);
     if (cancelled || text === "Cancelled") post({ type: "cancelled", jobId: message.jobId });
