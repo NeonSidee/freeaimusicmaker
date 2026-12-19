@@ -2271,14 +2271,17 @@ input[type="range"]::-moz-range-thumb {
 }
 .song-corner {
   position: absolute;
-  top: 5px;
-  right: 10px;
+  top: 2px;
+  right: 6px;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 2px;
 }
 .song-corner .words-toggle {
   position: static;
+  min-width: 36px;
+  height: 32px;
 }
 .song-seed {
   font-size: 11px;
