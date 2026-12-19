@@ -1936,13 +1936,15 @@ function buildSong(song: SavedSong): SongNode {
   body.append(info, player);
   const words = sungLyrics(song) ? wordsBlock(song, audio, meta) : undefined;
   if (words) body.insertBefore(words.el, player);
-  // Top-right corner, in line with the time: the lyrics button, then the seed
+  // Top-right corner, in line with the time: the lyrics button
   const corner = document.createElement("span");
   corner.className = "song-corner";
   const lyricsBtn = body.querySelector<HTMLButtonElement>(".words-toggle");
   if (lyricsBtn) corner.append(lyricsBtn);
-  corner.append(seed);
-  li.append(corner, body, actions);
+  // The middle of the button row: the seed, then the ACE Music credit for Flash songs
+  const mid = document.createElement("span");
+  mid.className = "song-mid";
+  mid.append(seed);
   if (song.settings.model === "flash") {
     // Required by the Flash licence, kept as quiet as the seed
     const credit = document.createElement("a");
@@ -1951,8 +1953,11 @@ function buildSong(song: SavedSong): SongNode {
     credit.target = "_blank";
     credit.rel = "noopener";
     credit.textContent = "Made with ACE Music";
-    li.append(credit);
+    mid.append(credit);
   }
+  actions.insertBefore(mid, againButton);
+  if (lyricsBtn) li.append(corner);
+  li.append(body, actions);
   {
     // When it was made: the time within the last day, the date after that
     const time = document.createElement("span");
